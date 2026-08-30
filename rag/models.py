@@ -1,5 +1,6 @@
 import uuid
 
+from django.contrib.auth.models import AbstractUser
 from django.db import models
 
 
@@ -7,11 +8,45 @@ def generate_api_key():
     return uuid.uuid4().hex
 
 
+class User(AbstractUser):
+    ROLE_ADMIN = "admin"
+    ROLE_STAFF = "staff"
+    
+    ROLE_CHOICES = [
+        (ROLE_ADMIN, "Admin"),
+        (ROLE_STAFF, "Staff"),
+    ]
+    
+    role = models.CharField(max_length=20, choices=ROLE_CHOICES, default=ROLE_ADMIN)
+    business = models.ForeignKey("Business", on_delete=models.CASCADE, related_name="users", null=True, blank=True)
+    
+    def __str__(self):
+        return f"{self.email} ({self.get_role_display()})"
+
+
 class Business(models.Model):
     name = models.CharField(max_length=255)
     api_key = models.CharField(max_length=32, unique=True, default=generate_api_key, editable=False)
     created_at = models.DateTimeField(auto_now_add=True)
-
+    
+    # Subscription
+    PLAN_FREE = "free"
+    PLAN_PRO = "pro"
+    PLAN_BUSINESS = "business"
+    
+    PLAN_CHOICES = [
+        (PLAN_FREE, "Free"),
+        (PLAN_PRO, "Pro"),
+        (PLAN_BUSINESS, "Business"),
+    ]
+    
+    plan = models.CharField(max_length=20, choices=PLAN_CHOICES, default=PLAN_FREE)
+    
+    # Usage limits
+    max_documents = models.IntegerField(default=50)
+    max_tokens_per_month = models.IntegerField(default=10000)
+    max_chatbots = models.IntegerField(default=1)
+    
     def __str__(self):
         return self.name
 
@@ -62,3 +97,90 @@ class DocumentChunk(models.Model):
 
     def __str__(self):
         return f"{self.document.title} - Chunk {self.chunk_index}"
+
+
+class Conversation(models.Model):
+    business = models.ForeignKey(
+        Business,
+        on_delete=models.CASCADE,
+        related_name="conversations",
+    )
+    chatbot = models.ForeignKey(
+        "Chatbot",
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="conversations",
+    )
+    session_id = models.CharField(max_length=255, blank=True, null=True)
+    question = models.TextField()
+    answer = models.TextField()
+    results = models.JSONField(blank=True, null=True)
+    status = models.CharField(max_length=20, default="completed")
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    def __str__(self):
+        return f"Conversation {self.id} for {self.business.name}"
+
+
+class Chatbot(models.Model):
+    business = models.ForeignKey(
+        Business, on_delete=models.CASCADE, related_name="chatbots"
+    )
+    name = models.CharField(max_length=255)
+    description = models.TextField(blank=True)
+    welcome_message = models.TextField(default="Hello! How can I help you today?")
+    system_instructions = models.TextField(
+        default="You are a helpful assistant for question answering over business documents. Answer the question using only the context provided. If the context does not contain the answer, say you do not know."
+    )
+    fallback_response = models.TextField(default="I'm sorry, I couldn't find information about that in the documents.")
+    public_key = models.CharField(max_length=64, unique=True, editable=False, default=generate_api_key)
+    model = models.CharField(max_length=255, default="gpt-4o-mini")
+    temperature = models.FloatField(default=0.0)
+    max_response_length = models.IntegerField(default=1000)
+    show_sources = models.BooleanField(default=True)
+    is_active = models.BooleanField(default=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    def __str__(self):
+        return f"{self.name} ({self.business.name})"
+
+
+class Message(models.Model):
+    ROLE_USER = "user"
+    ROLE_ASSISTANT = "assistant"
+    ROLE_SYSTEM = "system"
+
+    ROLE_CHOICES = [
+        (ROLE_USER, "User"),
+        (ROLE_ASSISTANT, "Assistant"),
+        (ROLE_SYSTEM, "System"),
+    ]
+
+    conversation = models.ForeignKey(
+        Conversation, on_delete=models.CASCADE, related_name="messages"
+    )
+    role = models.CharField(max_length=20, choices=ROLE_CHOICES)
+    content = models.TextField()
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    def __str__(self):
+        return f"{self.role}: {self.content[:40]}"
+
+
+class AIUsage(models.Model):
+    business = models.ForeignKey(Business, on_delete=models.CASCADE, related_name="usage")
+    conversation = models.ForeignKey(
+        Conversation, on_delete=models.SET_NULL, null=True, blank=True, related_name="usages"
+    )
+    model = models.CharField(max_length=255, blank=True)
+    input_tokens = models.IntegerField(null=True, blank=True)
+    output_tokens = models.IntegerField(null=True, blank=True)
+    total_tokens = models.IntegerField(null=True, blank=True)
+    estimated_cost = models.DecimalField(max_digits=12, decimal_places=6, null=True, blank=True)
+    raw_response = models.JSONField(blank=True, null=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    def __str__(self):
+        return f"Usage {self.id} for {self.business.name}"

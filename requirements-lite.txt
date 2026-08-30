@@ -1,0 +1,12 @@
+Django>=4.2,<4.3
+djangorestframework>=3.15,<3.16
+psycopg2-binary>=2.9,<3.0
+celery[redis]>=5.6,<5.7
+openai>=1.0
+gunicorn
+
+# dev/test helpers
+pytest
+
+# Note: heavy packages (sentence-transformers, faiss, unstructured) are omitted
+# in this lite set; build the full image with `REQUIREMENTS=requirements.txt` when needed.

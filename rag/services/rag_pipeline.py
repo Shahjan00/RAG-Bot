@@ -1,12 +1,7 @@
 from pathlib import Path
 
-from langchain_community.document_loaders import (
-    CSVLoader,
-    PyPDFLoader,
-    UnstructuredExcelLoader,
-    UnstructuredPowerPointLoader,
-    UnstructuredWordDocumentLoader,
-)
+# Import heavy langchain_community loaders lazily inside functions to avoid
+# requiring them at module import time (useful for tests and lightweight dev).
 
 
 SUPPORTED_EXTENSIONS = {
@@ -31,6 +26,18 @@ def get_allowed_extensions_text():
 
 def get_loader_for_file(file_path):
     extension = Path(file_path).suffix.lower()
+
+    # import loaders lazily
+    try:
+        from langchain_community.document_loaders import (
+            CSVLoader,
+            PyPDFLoader,
+            UnstructuredExcelLoader,
+            UnstructuredPowerPointLoader,
+            UnstructuredWordDocumentLoader,
+        )
+    except Exception as exc:
+        raise ImportError("langchain_community is required for file loading") from exc
 
     if extension == ".pdf":
         return PyPDFLoader(file_path)
