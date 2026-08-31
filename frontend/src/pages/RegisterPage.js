@@ -3,6 +3,30 @@ import { Link, useNavigate } from 'react-router-dom';
 import { Bot, AlertCircle } from 'lucide-react';
 import { authAPI } from '../services/api';
 
+const getErrorMessage = (error) => {
+  const responseData = error.response?.data;
+
+  if (!responseData) {
+    return 'Could not reach the server. Make sure the backend is running on 127.0.0.1:8000.';
+  }
+
+  if (typeof responseData.detail === 'string') {
+    return responseData.detail;
+  }
+
+  if (typeof responseData === 'string') {
+    return responseData;
+  }
+
+  const fieldErrors = Object.entries(responseData)
+    .map(([field, messages]) => {
+      const text = Array.isArray(messages) ? messages.join(' ') : String(messages);
+      return `${field.replace(/_/g, ' ')}: ${text}`;
+    });
+
+  return fieldErrors[0] || 'Registration failed. Please try again.';
+};
+
 const RegisterPage = () => {
   const [formData, setFormData] = useState({
     email: '',
@@ -41,7 +65,7 @@ const RegisterPage = () => {
       localStorage.setItem('user', JSON.stringify(response.data.user));
       navigate('/dashboard');
     } catch (err) {
-      setError(err.response?.data?.detail || 'Registration failed. Please try again.');
+      setError(getErrorMessage(err));
     } finally {
       setLoading(false);
     }

@@ -2,7 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { Routes, Route, Link, Outlet, useNavigate, useLocation } from 'react-router-dom';
 import { 
   LayoutDashboard, FileText, MessageSquare, Bot, BarChart3, 
-  Settings, LogOut, Menu, X, Plus, Upload, Trash2, Copy, ExternalLink 
+  Settings, LogOut, Menu, X, Plus, Upload, Trash2, Copy, Pencil, Code2 
 } from 'lucide-react';
 import { authAPI, dashboardAPI, documentAPI, conversationAPI, chatbotAPI, businessAPI } from '../services/api';
 
@@ -25,6 +25,7 @@ const Dashboard = () => {
         dashboardAPI.getStats()
       ]);
       setUser(profileRes.data);
+      console.log('Dashboard stats:', statsRes.data);
       setStats(statsRes.data);
     } catch (error) {
       console.error('Error fetching data:', error);
@@ -54,7 +55,6 @@ const Dashboard = () => {
     { name: 'Conversations', href: '/dashboard/conversations', icon: MessageSquare },
     { name: 'Chatbot', href: '/dashboard/chatbot', icon: Bot },
     { name: 'AI Usage', href: '/dashboard/usage', icon: BarChart3 },
-    { name: 'Integration', href: '/dashboard/integration', icon: ExternalLink },
     { name: 'Settings', href: '/dashboard/settings', icon: Settings },
   ];
 
@@ -150,7 +150,6 @@ const Dashboard = () => {
             <Route path="conversations" element={<Conversations />} />
             <Route path="chatbot" element={<ChatbotConfig />} />
             <Route path="usage" element={<AIUsage />} />
-            <Route path="integration" element={<Integration business={stats?.business} />} />
             <Route path="settings" element={<SettingsPage user={user} />} />
           </Routes>
         </div>
@@ -161,13 +160,24 @@ const Dashboard = () => {
 
 // Overview Component
 const Overview = ({ stats, refreshStats }) => {
-  if (!stats) return <div>Loading stats...</div>;
+  useEffect(() => {
+    refreshStats();
+    
+    // Auto-refresh stats every 30 seconds
+    const interval = setInterval(() => {
+      refreshStats();
+    }, 30000);
+    
+    return () => clearInterval(interval);
+  }, []);
+
+  if (!stats || !stats.stats) return <div>Loading stats...</div>;
 
   const statCards = [
-    { label: 'Total Documents', value: stats.stats.total_documents, color: 'blue' },
-    { label: 'Processed Documents', value: stats.stats.processed_documents, color: 'green' },
-    { label: 'Total Conversations', value: stats.stats.total_conversations, color: 'purple' },
-    { label: 'AI Requests', value: stats.stats.total_ai_requests, color: 'orange' },
+    { label: 'Total Documents', value: stats.stats.total_documents || 0, color: 'blue' },
+    { label: 'Processed Documents', value: stats.stats.processed_documents || 0, color: 'green' },
+    { label: 'Total Conversations', value: stats.stats.total_conversations || 0, color: 'purple' },
+    { label: 'AI Requests', value: stats.stats.total_ai_requests || 0, color: 'orange' },
   ];
 
   return (
@@ -190,23 +200,23 @@ const Overview = ({ stats, refreshStats }) => {
             <div>
               <div className="flex justify-between text-sm mb-1">
                 <span className="text-slate-600">Monthly Tokens</span>
-                <span className="font-medium text-slate-900">{stats.stats.monthly_tokens.toLocaleString()} / {stats.business.max_tokens_per_month.toLocaleString()}</span>
+                <span className="font-medium text-slate-900">{(stats.stats.monthly_tokens || 0).toLocaleString()} / {(stats.business?.max_tokens_per_month || 10000).toLocaleString()}</span>
               </div>
               <div className="w-full bg-slate-200 rounded-full h-2">
                 <div 
                   className="bg-blue-600 h-2 rounded-full" 
-                  style={{ width: `${Math.min((stats.stats.monthly_tokens / stats.business.max_tokens_per_month) * 100, 100)}%` }}
+                  style={{ width: `${Math.min(((stats.stats.monthly_tokens || 0) / (stats.business?.max_tokens_per_month || 10000)) * 100, 100)}%` }}
                 />
               </div>
             </div>
             <div className="grid grid-cols-2 gap-4 pt-4">
               <div>
                 <div className="text-sm text-slate-600">Input Tokens</div>
-                <div className="text-xl font-bold text-slate-900">{stats.stats.input_tokens.toLocaleString()}</div>
+                <div className="text-xl font-bold text-slate-900">{(stats.stats.input_tokens || 0).toLocaleString()}</div>
               </div>
               <div>
                 <div className="text-sm text-slate-600">Output Tokens</div>
-                <div className="text-xl font-bold text-slate-900">{stats.stats.output_tokens.toLocaleString()}</div>
+                <div className="text-xl font-bold text-slate-900">{(stats.stats.output_tokens || 0).toLocaleString()}</div>
               </div>
             </div>
           </div>
@@ -242,6 +252,20 @@ const Documents = ({ refreshStats }) => {
     fetchDocuments();
   }, []);
 
+  useEffect(() => {
+    // Auto-refresh documents every 5 seconds if there are pending/processing documents
+    const refreshInterval = setInterval(() => {
+      const hasPendingOrProcessing = documents.some(
+        doc => doc.processing_status === 'pending' || doc.processing_status === 'processing'
+      );
+      if (hasPendingOrProcessing) {
+        fetchDocuments();
+      }
+    }, 5000);
+
+    return () => clearInterval(refreshInterval);
+  }, [documents]);
+
   const fetchDocuments = async () => {
     try {
       const response = await documentAPI.list();
@@ -262,16 +286,44 @@ const Documents = ({ refreshStats }) => {
     formData.append('business', '');
 
     try {
-      await documentAPI.upload(formData);
+      const response = await documentAPI.upload(formData);
+      console.log('Upload response:', response.data);
       setFile(null);
+      // Clear the file input
+      e.target.reset();
       fetchDocuments();
       refreshStats();
+      // Start polling for document status updates
+      if (response.data.document_id) {
+        pollDocumentStatus(response.data.document_id);
+      }
     } catch (error) {
       console.error('Error uploading document:', error);
-      alert('Upload failed');
+      const errorMessage = error.response?.data?.detail || error.message || 'Upload failed';
+      alert(`Upload failed: ${errorMessage}`);
     } finally {
       setUploading(false);
     }
+  };
+
+  const pollDocumentStatus = (documentId) => {
+    const pollInterval = setInterval(async () => {
+      try {
+        const response = await documentAPI.list();
+        const updatedDoc = response.data.documents?.find(d => d.id === documentId);
+        if (updatedDoc && (updatedDoc.processing_status === 'completed' || updatedDoc.processing_status === 'failed')) {
+          clearInterval(pollInterval);
+          fetchDocuments();
+          refreshStats();
+        }
+      } catch (error) {
+        console.error('Error polling document status:', error);
+        clearInterval(pollInterval);
+      }
+    }, 3000); // Poll every 3 seconds
+
+    // Stop polling after 5 minutes
+    setTimeout(() => clearInterval(pollInterval), 300000);
   };
 
   const handleDelete = async (documentId) => {
@@ -483,6 +535,39 @@ const ChatbotConfig = () => {
     }
   };
 
+  const copyTextToClipboard = async (text) => {
+    if (navigator.clipboard && window.isSecureContext) {
+      await navigator.clipboard.writeText(text);
+      return;
+    }
+
+    const textarea = document.createElement('textarea');
+    textarea.value = text;
+    textarea.setAttribute('readonly', '');
+    textarea.style.position = 'fixed';
+    textarea.style.opacity = '0';
+    document.body.appendChild(textarea);
+    textarea.select();
+    document.execCommand('copy');
+    document.body.removeChild(textarea);
+  };
+
+  const handleEmbed = async () => {
+    try {
+      const response = await businessAPI.getWidgetSnippet();
+      const snippet = response.data?.script_tag;
+      if (!snippet) {
+        alert('No widget snippet available yet.');
+        return;
+      }
+      await copyTextToClipboard(snippet);
+      alert('Embed snippet copied to clipboard. Paste it into your website HTML.');
+    } catch (error) {
+      console.error('Error copying embed snippet:', error);
+      alert('Unable to load the embed snippet right now.');
+    }
+  };
+
   return (
     <div>
       <div className="flex items-center justify-between mb-6">
@@ -514,18 +599,30 @@ const ChatbotConfig = () => {
                   Model: {chatbot.model} | Temperature: {chatbot.temperature}
                 </div>
               </div>
-              <div className="flex space-x-2">
+              <div className="flex items-center space-x-2">
                 <button
                   onClick={() => { setEditingChatbot(chatbot); setShowForm(true); }}
-                  className="text-blue-600 hover:text-blue-700 px-3 py-1"
+                  className="p-2 rounded-lg text-blue-600 hover:bg-blue-50 hover:text-blue-700 transition"
+                  title="Edit chatbot"
+                  aria-label="Edit chatbot"
                 >
-                  Edit
+                  <Pencil className="h-4 w-4" />
+                </button>
+                <button
+                  onClick={handleEmbed}
+                  className="p-2 rounded-lg text-violet-600 hover:bg-violet-50 hover:text-violet-700 transition"
+                  title="Embed chatbot"
+                  aria-label="Embed chatbot"
+                >
+                  <Code2 className="h-4 w-4" />
                 </button>
                 <button
                   onClick={() => handleDelete(chatbot.id)}
-                  className="text-red-600 hover:text-red-700 px-3 py-1"
+                  className="p-2 rounded-lg text-red-600 hover:bg-red-50 hover:text-red-700 transition"
+                  title="Delete chatbot"
+                  aria-label="Delete chatbot"
                 >
-                  Delete
+                  <Trash2 className="h-4 w-4" />
                 </button>
               </div>
             </div>
@@ -543,7 +640,7 @@ const ChatbotForm = ({ chatbot, onSave, onCancel }) => {
     welcome_message: 'Hello! How can I help you today?',
     system_instructions: 'You are a helpful assistant for question answering over business documents.',
     fallback_response: 'I\'m sorry, I couldn\'t find information about that in the documents.',
-    model: 'gpt-4o-mini',
+    model: 'gemini-3.6-flash',
     temperature: 0.0,
     max_response_length: 1000,
     show_sources: true,
@@ -605,9 +702,8 @@ const ChatbotForm = ({ chatbot, onSave, onCancel }) => {
               onChange={(e) => setFormData({ ...formData, model: e.target.value })}
               className="w-full px-4 py-2 border border-slate-300 rounded-lg focus:ring-2 focus:ring-blue-500 outline-none"
             >
-              <option value="gpt-4o-mini">GPT-4o Mini</option>
-              <option value="gpt-4">GPT-4</option>
-              <option value="gpt-3.5-turbo">GPT-3.5 Turbo</option>
+              <option value="gemini-3.6-flash">Gemini 3.6 Flash</option>
+              <option value="gemini-3.5-flash">Gemini 3.5 Flash</option>
             </select>
           </div>
           <div>
@@ -657,21 +753,27 @@ const ChatbotForm = ({ chatbot, onSave, onCancel }) => {
 const AIUsage = () => {
   const [usage, setUsage] = useState(null);
   const [days, setDays] = useState(30);
+  const [loading, setLoading] = useState(true);
 
   useEffect(() => {
     fetchUsage();
   }, [days]);
 
   const fetchUsage = async () => {
+    setLoading(true);
     try {
       const response = await dashboardAPI.getUsage(days);
+      console.log('Usage data:', response.data);
       setUsage(response.data);
     } catch (error) {
       console.error('Error fetching usage:', error);
+      setUsage({ usage_by_model: [], total_records: 0 });
+    } finally {
+      setLoading(false);
     }
   };
 
-  if (!usage) return <div>Loading usage data...</div>;
+  if (loading) return <div>Loading usage data...</div>;
 
   return (
     <div>
@@ -690,21 +792,45 @@ const AIUsage = () => {
 
       <div className="bg-white rounded-xl p-6 border border-slate-200 mb-6">
         <h2 className="font-semibold text-slate-900 mb-4">Usage by Model</h2>
-        <div className="space-y-3">
-          {usage.usage_by_model.map((item) => (
-            <div key={item.model} className="flex items-center justify-between p-4 bg-slate-50 rounded-lg">
-              <div>
-                <div className="font-medium text-slate-900">{item.model}</div>
-                <div className="text-sm text-slate-500">{item.requests} requests</div>
-              </div>
-              <div className="text-right">
-                <div className="font-medium text-slate-900">{item.total_tokens?.toLocaleString()} tokens</div>
-                <div className="text-sm text-slate-500">
-                  {item.input_tokens?.toLocaleString()} in / {item.output_tokens?.toLocaleString()} out
+        {!usage.usage_by_model || usage.usage_by_model.length === 0 ? (
+          <p className="text-slate-500 text-sm">No usage data available for this period</p>
+        ) : (
+          <div className="space-y-3">
+            {usage.usage_by_model.map((item, index) => (
+              <div key={`${item.model}-${index}`} className="flex items-center justify-between p-4 bg-slate-50 rounded-lg">
+                <div className="flex-1">
+                  <div className="font-medium text-slate-900 text-lg">{item.model}</div>
+                  <div className="text-sm text-slate-500 mt-1">{item.requests} requests</div>
+                </div>
+                <div className="flex-1 text-right">
+                  <div className="font-medium text-slate-900">{(item.total_tokens || 0).toLocaleString()} tokens</div>
+                  <div className="text-sm text-slate-500">
+                    {(item.input_tokens || 0).toLocaleString()} in / {(item.output_tokens || 0).toLocaleString()} out
+                  </div>
                 </div>
               </div>
+            ))}
+          </div>
+        )}
+      </div>
+
+      <div className="bg-white rounded-xl p-6 border border-slate-200">
+        <h2 className="font-semibold text-slate-900 mb-4">Summary</h2>
+        <div className="grid grid-cols-3 gap-4">
+          <div className="text-center p-4 bg-slate-50 rounded-lg">
+            <div className="text-2xl font-bold text-slate-900">{usage.total_records || 0}</div>
+            <div className="text-sm text-slate-600">Total Requests</div>
+          </div>
+          <div className="text-center p-4 bg-slate-50 rounded-lg">
+            <div className="text-2xl font-bold text-slate-900">
+              {usage.usage_by_model ? usage.usage_by_model.reduce((sum, item) => sum + (item.total_tokens || 0), 0).toLocaleString() : 0}
             </div>
-          ))}
+            <div className="text-sm text-slate-600">Total Tokens</div>
+          </div>
+          <div className="text-center p-4 bg-slate-50 rounded-lg">
+            <div className="text-2xl font-bold text-slate-900">{usage.usage_by_model ? usage.usage_by_model.length : 0}</div>
+            <div className="text-sm text-slate-600">Models Used</div>
+          </div>
         </div>
       </div>
     </div>
@@ -712,88 +838,55 @@ const AIUsage = () => {
 };
 
 // Integration Component
-const Integration = ({ business }) => {
-  const [snippet, setSnippet] = useState(null);
-  const [copied, setCopied] = useState(false);
-
-  useEffect(() => {
-    if (business) {
-      fetchSnippet();
-    }
-  }, [business]);
-
-  const fetchSnippet = async () => {
-    try {
-      const response = await businessAPI.getWidgetSnippet();
-      setSnippet(response.data.script_tag);
-    } catch (error) {
-      console.error('Error fetching snippet:', error);
-    }
-  };
-
-  const copyToClipboard = () => {
-    navigator.clipboard.writeText(snippet);
-    setCopied(true);
-    setTimeout(() => setCopied(false), 2000);
-  };
-
-  return (
-    <div>
-      <h1 className="text-2xl font-bold text-slate-900 mb-6">Integration</h1>
-
-      <div className="bg-white rounded-xl p-6 border border-slate-200 mb-6">
-        <h2 className="font-semibold text-slate-900 mb-4">Embed Chatbot</h2>
-        <p className="text-slate-600 mb-4">
-          Copy this snippet and paste it into your website's HTML to embed the chatbot.
-        </p>
-        
-        {snippet ? (
-          <div className="relative">
-            <pre className="bg-slate-900 text-slate-100 p-4 rounded-lg overflow-x-auto text-sm">
-              {snippet}
-            </pre>
-            <button
-              onClick={copyToClipboard}
-              className="absolute top-2 right-2 bg-slate-700 text-white px-3 py-1 rounded hover:bg-slate-600 transition flex items-center"
-            >
-              {copied ? 'Copied!' : <><Copy className="h-4 w-4 mr-1" /> Copy</>}
-            </button>
-          </div>
-        ) : (
-          <div className="text-slate-500">Loading snippet...</div>
-        )}
-      </div>
-
-      <div className="bg-white rounded-xl p-6 border border-slate-200">
-        <h2 className="font-semibold text-slate-900 mb-4">API Information</h2>
-        <div className="space-y-3">
-          <div>
-            <label className="text-sm font-medium text-slate-700">Business ID</label>
-            <div className="text-slate-900 font-mono">{business?.id}</div>
-          </div>
-          <div>
-            <label className="text-sm font-medium text-slate-700">API Key</label>
-            <div className="text-slate-900 font-mono">{business?.api_key}</div>
-          </div>
-          {business?.chatbot_id && (
-            <div>
-              <label className="text-sm font-medium text-slate-700">Chatbot Public Key</label>
-              <div className="text-slate-900 font-mono">{business?.chatbot_name}</div>
-            </div>
-          )}
-        </div>
-      </div>
-    </div>
-  );
-};
-
 // Settings Component
 const SettingsPage = ({ user }) => {
+  const [showPasswordForm, setShowPasswordForm] = useState(false);
+  const [passwordData, setPasswordData] = useState({
+    old_password: '',
+    new_password: '',
+    confirm_password: ''
+  });
+  const [passwordError, setPasswordError] = useState('');
+  const [passwordSuccess, setPasswordSuccess] = useState('');
+  const [changingPassword, setChangingPassword] = useState(false);
+
+  const handlePasswordChange = async (e) => {
+    e.preventDefault();
+    setPasswordError('');
+    setPasswordSuccess('');
+
+    if (passwordData.new_password !== passwordData.confirm_password) {
+      setPasswordError('New passwords do not match');
+      return;
+    }
+
+    if (passwordData.new_password.length < 8) {
+      setPasswordError('Password must be at least 8 characters long');
+      return;
+    }
+
+    setChangingPassword(true);
+    try {
+      await authAPI.changePassword({
+        old_password: passwordData.old_password,
+        new_password: passwordData.new_password
+      });
+      setPasswordSuccess('Password changed successfully');
+      setPasswordData({ old_password: '', new_password: '', confirm_password: '' });
+      setShowPasswordForm(false);
+      setTimeout(() => setPasswordSuccess(''), 3000);
+    } catch (error) {
+      setPasswordError(error.response?.data?.detail || 'Failed to change password');
+    } finally {
+      setChangingPassword(false);
+    }
+  };
+
   return (
     <div>
       <h1 className="text-2xl font-bold text-slate-900 mb-6">Settings</h1>
 
-      <div className="bg-white rounded-xl p-6 border border-slate-200">
+      <div className="bg-white rounded-xl p-6 border border-slate-200 mb-6">
         <h2 className="font-semibold text-slate-900 mb-4">Account Information</h2>
         <div className="space-y-4">
           <div>
@@ -809,6 +902,88 @@ const SettingsPage = ({ user }) => {
             <div className="text-slate-900 capitalize">{user?.role}</div>
           </div>
         </div>
+      </div>
+
+      <div className="bg-white rounded-xl p-6 border border-slate-200">
+        <div className="flex items-center justify-between mb-4">
+          <h2 className="font-semibold text-slate-900">Change Password</h2>
+          {!showPasswordForm && (
+            <button
+              onClick={() => setShowPasswordForm(true)}
+              className="text-blue-600 hover:text-blue-700 font-medium text-sm"
+            >
+              Change Password
+            </button>
+          )}
+        </div>
+
+        {passwordSuccess && (
+          <div className="mb-4 p-3 bg-green-50 text-green-700 rounded-lg text-sm">
+            {passwordSuccess}
+          </div>
+        )}
+
+        {showPasswordForm && (
+          <form onSubmit={handlePasswordChange} className="space-y-4">
+            {passwordError && (
+              <div className="p-3 bg-red-50 text-red-700 rounded-lg text-sm">
+                {passwordError}
+              </div>
+            )}
+            <div>
+              <label className="block text-sm font-medium text-slate-700 mb-1">Current Password</label>
+              <input
+                type="password"
+                value={passwordData.old_password}
+                onChange={(e) => setPasswordData({ ...passwordData, old_password: e.target.value })}
+                className="w-full px-4 py-2 border border-slate-300 rounded-lg focus:ring-2 focus:ring-blue-500 outline-none"
+                required
+              />
+            </div>
+            <div>
+              <label className="block text-sm font-medium text-slate-700 mb-1">New Password</label>
+              <input
+                type="password"
+                value={passwordData.new_password}
+                onChange={(e) => setPasswordData({ ...passwordData, new_password: e.target.value })}
+                className="w-full px-4 py-2 border border-slate-300 rounded-lg focus:ring-2 focus:ring-blue-500 outline-none"
+                required
+                minLength={8}
+              />
+            </div>
+            <div>
+              <label className="block text-sm font-medium text-slate-700 mb-1">Confirm New Password</label>
+              <input
+                type="password"
+                value={passwordData.confirm_password}
+                onChange={(e) => setPasswordData({ ...passwordData, confirm_password: e.target.value })}
+                className="w-full px-4 py-2 border border-slate-300 rounded-lg focus:ring-2 focus:ring-blue-500 outline-none"
+                required
+                minLength={8}
+              />
+            </div>
+            <div className="flex space-x-3">
+              <button
+                type="submit"
+                disabled={changingPassword}
+                className="bg-blue-600 text-white px-6 py-2 rounded-lg hover:bg-blue-700 transition disabled:opacity-50"
+              >
+                {changingPassword ? 'Changing...' : 'Change Password'}
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setShowPasswordForm(false);
+                  setPasswordData({ old_password: '', new_password: '', confirm_password: '' });
+                  setPasswordError('');
+                }}
+                className="bg-slate-100 text-slate-700 px-6 py-2 rounded-lg hover:bg-slate-200 transition"
+              >
+                Cancel
+              </button>
+            </div>
+          </form>
+        )}
       </div>
     </div>
   );

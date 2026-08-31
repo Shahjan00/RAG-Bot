@@ -1,8 +1,15 @@
-import React from 'react';
+import React, { useState, useEffect } from 'react';
 import { Link } from 'react-router-dom';
 import { Bot, Zap, Shield, BarChart3, ArrowRight, CheckCircle } from 'lucide-react';
 
 const LandingPage = () => {
+  const [isAuthenticated, setIsAuthenticated] = useState(false);
+
+  useEffect(() => {
+    const token = localStorage.getItem('token');
+    setIsAuthenticated(!!token);
+  }, []);
+
   return (
     <div className="min-h-screen bg-gradient-to-br from-slate-50 to-blue-50">
       {/* Navigation */}
@@ -14,15 +21,26 @@ const LandingPage = () => {
               <span className="text-xl font-bold text-slate-900">RAGBot</span>
             </div>
             <div className="flex items-center space-x-4">
-              <Link to="/login" className="text-slate-600 hover:text-slate-900 font-medium">
-                Login
-              </Link>
-              <Link 
-                to="/register" 
-                className="bg-blue-600 text-white px-4 py-2 rounded-lg hover:bg-blue-700 transition font-medium"
-              >
-                Get Started Free
-              </Link>
+              {isAuthenticated ? (
+                <Link 
+                  to="/dashboard" 
+                  className="bg-blue-600 text-white px-4 py-2 rounded-lg hover:bg-blue-700 transition font-medium"
+                >
+                  Dashboard
+                </Link>
+              ) : (
+                <>
+                  <Link to="/login" className="text-slate-600 hover:text-slate-900 font-medium">
+                    Login
+                  </Link>
+                  <Link 
+                    to="/register" 
+                    className="bg-blue-600 text-white px-4 py-2 rounded-lg hover:bg-blue-700 transition font-medium"
+                  >
+                    Get Started Free
+                  </Link>
+                </>
+              )}
             </div>
           </div>
         </div>

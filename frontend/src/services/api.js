@@ -1,6 +1,6 @@
 import axios from 'axios';
 
-const API_BASE_URL = process.env.REACT_APP_API_URL || 'http://localhost:8000/api';
+const API_BASE_URL = process.env.REACT_APP_API_URL || '/api';
 
 const api = axios.create({
   baseURL: API_BASE_URL,
@@ -12,7 +12,10 @@ const api = axios.create({
 // Add token to requests
 api.interceptors.request.use((config) => {
   const token = localStorage.getItem('token');
-  if (token) {
+  const isPublicAuthRoute =
+    config.url === '/auth/register/' || config.url === '/auth/login/';
+
+  if (token && !isPublicAuthRoute) {
     config.headers.Authorization = `Token ${token}`;
   }
   return config;
@@ -24,6 +27,7 @@ export const authAPI = {
   login: (data) => api.post('/auth/login/', data),
   logout: () => api.post('/auth/logout/'),
   getProfile: () => api.get('/auth/profile/'),
+  changePassword: (data) => api.post('/auth/change-password/', data),
 };
 
 // Dashboard APIs
