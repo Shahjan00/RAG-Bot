@@ -1,16 +1,18 @@
+import sys
 from types import SimpleNamespace
+from types import ModuleType
 from unittest import TestCase
 from unittest.mock import MagicMock, patch
 
 import numpy as np
-from django.test import SimpleTestCase, override_settings
-from rest_framework.test import APIRequestFactory
+from django.test import TestCase, override_settings
+from rest_framework.test import APIRequestFactory, force_authenticate
 
 from rag.models import Document
 from rag.services.ai_insights import build_chat_prompt, generate_chat_answer
 from rag.services.vector_store import _get_chunk_source, build_faiss_index, search_similar_chunks
 from rag.tasks import process_document_upload
-from rag.views import ChatView, QuestionSearchView, WidgetSnippetView
+from rag.views import ChatView, DocumentUploadView, QuestionSearchView, WidgetSnippetView
 
 
 class FakeIndexFlatIP:
@@ -114,9 +116,8 @@ class VectorStoreTests(TestCase):
         self.assertEqual(result, filtered_queryset)
 
 
-class ChatFlowTests(SimpleTestCase):
-    @patch("rag.serializers.transaction.on_commit")
-    def test_document_upload_serializer_queues_task(self, mock_on_commit):
+class ChatFlowTests(TestCase):
+    def test_document_upload_serializer_creates_pending_document(self):
         serializer = __import__("rag.serializers", fromlist=["DocumentUploadSerializer"]).DocumentUploadSerializer()
         validated_data = {
             "business": SimpleNamespace(),
@@ -136,7 +137,7 @@ class ChatFlowTests(SimpleTestCase):
             result = serializer.create(validated_data)
 
         self.assertEqual(result, document)
-        mock_on_commit.assert_called_once()
+        mock_create.assert_called_once()
 
     def test_build_chat_prompt_includes_question_and_context(self):
         chunks = [
@@ -154,8 +155,7 @@ class ChatFlowTests(SimpleTestCase):
         self.assertIn("Refunds are allowed within 30 days.", prompt)
 
     @patch("rag.services.ai_insights.search_similar_chunks")
-    @patch("rag.services.ai_insights.OpenAI")
-    def test_generate_chat_answer_uses_retrieved_chunks(self, mock_openai_class, mock_search):
+    def test_generate_chat_answer_uses_retrieved_chunks(self, mock_search):
         business = SimpleNamespace(id=2)
         mock_search.return_value = [
             {
@@ -167,12 +167,26 @@ class ChatFlowTests(SimpleTestCase):
                 "score": 0.95,
             }
         ]
-        mock_client = mock_openai_class.return_value
-        mock_client.responses.create.return_value = SimpleNamespace(
-            output_text="The refund policy allows refunds within 30 days."
+        fake_response = SimpleNamespace(
+            text="The refund policy allows refunds within 30 days.",
+            usage_metadata=SimpleNamespace(
+                prompt_token_count=11,
+                candidates_token_count=9,
+                total_token_count=20,
+            ),
+            model_dump=lambda: {"id": "resp_123"},
         )
+        mock_client = MagicMock()
+        mock_client.models.generate_content.return_value = fake_response
 
-        result = generate_chat_answer("What is the refund policy?", business=business)
+        fake_google = ModuleType("google")
+        fake_genai = ModuleType("google.genai")
+        fake_genai.Client = MagicMock(return_value=mock_client)
+        fake_genai.types = SimpleNamespace(GenerateContentConfig=lambda **kwargs: kwargs)
+        fake_google.genai = fake_genai
+
+        with patch.dict(sys.modules, {"google": fake_google, "google.genai": fake_genai}):
+            result = generate_chat_answer("What is the refund policy?", business=business)
 
         self.assertEqual(
             result["answer"],
@@ -230,16 +244,53 @@ class ChatFlowTests(SimpleTestCase):
         self.assertEqual(response.data["detail"], "Valid X-API-Key header is required.")
 
     @override_settings(ALLOWED_HOSTS=["testserver"])
-    @patch("rag.views.get_request_business")
-    def test_widget_snippet_view_returns_script_tag(self, mock_get_request_business):
-        mock_get_request_business.return_value = SimpleNamespace(id=2, api_key="abc123")
+    def test_widget_snippet_view_returns_script_tag(self):
+        user = SimpleNamespace(
+            is_authenticated=True,
+            business=SimpleNamespace(id=2, api_key="abc123"),
+        )
         request = APIRequestFactory().get("/api/widget/snippet/")
+        force_authenticate(request, user=user)
 
-        response = WidgetSnippetView.as_view()(request)
+        with patch("rag.views.Chatbot.objects.filter") as mock_filter:
+            mock_filter.return_value.first.return_value = None
+            response = WidgetSnippetView.as_view()(request)
 
         self.assertEqual(response.status_code, 200)
         self.assertIn("<script", response.data["script_tag"])
         self.assertIn('data-api-key="abc123"', response.data["script_tag"])
+
+    @patch("rag.serializers.transaction.on_commit")
+    def test_document_upload_view_uses_authenticated_business(self, mock_on_commit):
+        user = SimpleNamespace(
+            is_authenticated=True,
+            business=SimpleNamespace(id=3),
+        )
+        uploaded_file = SimpleNamespace(name="notes.txt")
+        request = APIRequestFactory().post(
+            "/api/documents/upload/",
+            {"uploaded_file": uploaded_file, "title": "notes.txt"},
+            format="multipart",
+        )
+        force_authenticate(request, user=user)
+
+        with patch("rag.views.DocumentUploadSerializer") as mock_serializer_class:
+            mock_serializer = mock_serializer_class.return_value
+            mock_serializer.save.return_value = SimpleNamespace(
+                id=10,
+                business_id=3,
+                title="notes.txt",
+                processing_status=Document.STATUS_PENDING,
+            )
+
+            response = DocumentUploadView.as_view()(request)
+
+        self.assertEqual(response.status_code, 201)
+        mock_serializer.is_valid.assert_called_once_with(raise_exception=True)
+        mock_serializer.save.assert_called_once_with(
+            business=user.business,
+            title="notes.txt",
+        )
 
     @patch("rag.views.get_request_business")
     @patch("rag.views.generate_chat_answer")
@@ -262,10 +313,77 @@ class ChatFlowTests(SimpleTestCase):
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response["Access-Control-Allow-Origin"], "*")
 
+    @patch("rag.views.get_request_business")
+    @patch("rag.views.generate_chat_answer")
+    def test_chat_view_allows_file_origin_null_for_widget_requests(
+        self,
+        mock_generate_chat_answer,
+        mock_get_request_business,
+    ):
+        mock_get_request_business.return_value = SimpleNamespace(id=2)
+        mock_generate_chat_answer.return_value = {
+            "question": "Hello",
+            "answer": "Hi",
+            "match_count": 0,
+            "results": [],
+        }
+        request = APIRequestFactory().options(
+            "/api/chat/",
+            HTTP_ORIGIN="null",
+        )
 
-class DocumentTaskTests(SimpleTestCase):
+        response = ChatView.as_view()(request)
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response["Access-Control-Allow-Origin"], "*")
+        self.assertIn("X-Public-Key", response["Access-Control-Allow-Headers"])
+
+    @override_settings(CELERY_TASK_ALWAYS_EAGER=False)
+    @patch("rag.views.process_document_upload")
+    @patch("rag.views.transaction.on_commit")
+    def test_document_upload_falls_back_to_direct_processing_when_celery_is_unavailable(
+        self,
+        mock_on_commit,
+        mock_process_document_upload,
+    ):
+        user = SimpleNamespace(
+            is_authenticated=True,
+            business=SimpleNamespace(id=3),
+        )
+        uploaded_file = SimpleNamespace(name="notes.txt")
+        request = APIRequestFactory().post(
+            "/api/documents/upload/",
+            {"uploaded_file": uploaded_file, "title": "notes.txt"},
+            format="multipart",
+        )
+        force_authenticate(request, user=user)
+
+        with patch("rag.views.DocumentUploadSerializer") as mock_serializer_class:
+            mock_serializer = mock_serializer_class.return_value
+            mock_serializer.is_valid.return_value = True
+            mock_serializer.save.return_value = SimpleNamespace(
+                id=10,
+                business_id=3,
+                title="notes.txt",
+                processing_status=Document.STATUS_PENDING,
+            )
+            mock_process_document_upload.delay.side_effect = RuntimeError("broker offline")
+            mock_on_commit.side_effect = lambda func: func()
+
+            response = DocumentUploadView.as_view()(request)
+
+        self.assertEqual(response.status_code, 201)
+        mock_on_commit.assert_called_once()
+        mock_process_document_upload.delay.assert_called_once_with(10)
+
+
+class DocumentTaskTests(TestCase):
+    @patch("rag.tasks.sync_document_chunks_to_vector_store")
     @patch("rag.tasks.generate_embedding", return_value=[1.0, 0.0])
-    @patch("rag.tasks.chunk_text", return_value=["chunk one", "chunk two"])
+    @patch("rag.tasks.split_document_text", return_value=[
+        SimpleNamespace(page_content="chunk one"),
+        SimpleNamespace(page_content="chunk two"),
+    ])
     @patch("rag.tasks.extract_text_from_file", return_value="document text")
     @patch("rag.tasks.DocumentChunk.objects.create")
     @patch("rag.tasks.Document.objects.get")
@@ -274,11 +392,13 @@ class DocumentTaskTests(SimpleTestCase):
         mock_get_document,
         mock_create_chunk,
         _mock_extract_text,
-        _mock_chunk_text,
+        _mock_split_document_text,
         _mock_generate_embedding,
+        _mock_vector_sync,
     ):
         document = SimpleNamespace(
             id=10,
+            title="test.pdf",
             uploaded_file=SimpleNamespace(path="/tmp/test.pdf"),
             extracted_text="",
             processing_status=Document.STATUS_PENDING,

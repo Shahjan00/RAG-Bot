@@ -6,7 +6,6 @@ from rest_framework.authtoken.models import Token
 
 from .models import Document, Conversation, Business, Chatbot, User, Message
 from .services.rag_pipeline import get_allowed_extensions_text, is_supported_file
-from .tasks import process_document_upload
 
 
 class UserRegistrationSerializer(serializers.ModelSerializer):
@@ -71,7 +70,22 @@ class ChatbotSerializer(serializers.ModelSerializer):
             "model", "temperature", "max_response_length", "show_sources", 
             "is_active", "created_at", "updated_at"
         ]
-        read_only_fields = ["id", "public_key", "created_at", "updated_at"]
+        read_only_fields = ["id", "business", "public_key", "created_at", "updated_at"]
+        extra_kwargs = {
+            "business": {"required": False, "read_only": True},
+        }
+
+    def validate_model(self, value):
+        return Chatbot.normalize_model_name(value)
+
+    def create(self, validated_data):
+        validated_data["model"] = Chatbot.normalize_model_name(validated_data.get("model"))
+        return super().create(validated_data)
+
+    def update(self, instance, validated_data):
+        if "model" in validated_data:
+            validated_data["model"] = Chatbot.normalize_model_name(validated_data.get("model"))
+        return super().update(instance, validated_data)
 
 
 class DocumentUploadSerializer(serializers.ModelSerializer):
@@ -88,6 +102,10 @@ class DocumentUploadSerializer(serializers.ModelSerializer):
             "uploaded_at",
         ]
         read_only_fields = ["id", "extracted_text", "processing_status", "processing_error", "uploaded_at"]
+        extra_kwargs = {
+            "business": {"required": False},
+            "title": {"required": False},
+        }
 
     def validate_uploaded_file(self, value):
         if not is_supported_file(value.name):
@@ -103,7 +121,7 @@ class DocumentUploadSerializer(serializers.ModelSerializer):
             processing_error="",
             **validated_data,
         )
-        transaction.on_commit(lambda: process_document_upload.delay(document.id))
+        
         return document
 
 

@@ -8,6 +8,7 @@
   var apiKey = script.getAttribute("data-api-key");
   var chatUrl = script.getAttribute("data-chat-url");
   var chatbotName = script.getAttribute("data-chatbot-name") || "Chat Assistant";
+  var chatbotWelcome = script.getAttribute("data-chatbot-welcome") || "Hello! How can I assist you with your business documents today?";
 
   if (!chatUrl || (!publicKey && !apiKey)) {
     return;
@@ -65,16 +66,7 @@
     item.appendChild(content);
     
     if (sources && sources.length > 0) {
-      var sourcesDiv = document.createElement("div");
-      sourcesDiv.className = "ragbot-sources";
-      sourcesDiv.textContent = "Sources:";
-      sources.forEach(function(source) {
-        var sourceItem = document.createElement("span");
-        sourceItem.className = "ragbot-source-item";
-        sourceItem.textContent = " • " + source.document_title;
-        sourcesDiv.appendChild(sourceItem);
-      });
-      item.appendChild(sourcesDiv);
+      // Sources intentionally omitted in widget UI for a cleaner experience.
     }
     
     messages.appendChild(item);
@@ -101,16 +93,24 @@
         body: JSON.stringify({ question: question })
       });
 
-      var data = await response.json();
+      var data = null;
+      try {
+        data = await response.json();
+      } catch (jsonError) {
+        data = { detail: "The chat server returned an invalid response." };
+      }
 
       if (!response.ok) {
         addMessage(data.detail || "Something went wrong.", "bot");
         return;
       }
 
-      addMessage(data.answer || "No answer found.", "bot", data.sources || []);
+      // Display assistant name and cleaned answer. Sources are not shown here.
+      var assistant = data.assistant_name || chatbotName;
+      var answer = data.answer || "No answer found.";
+      addMessage(assistant + "\n\n" + answer, "bot");
     } catch (error) {
-      addMessage("Unable to reach the chat server.", "bot");
+      addMessage("Unable to reach the chat server. Check the chatbot URL and CORS settings.", "bot");
     } finally {
       sendButton.disabled = false;
     }
@@ -120,6 +120,10 @@
     panel.classList.toggle("open");
     if (panel.classList.contains("open")) {
       input.focus();
+      // Show welcome message when opening the panel
+      if (chatbotWelcome) {
+        addMessage(chatbotName + "\n\n" + chatbotWelcome, "bot");
+      }
     }
   });
 

@@ -28,7 +28,7 @@ services:
       - POSTGRES_DB=ragbot_db
       - POSTGRES_USER=raguser
       - POSTGRES_PASSWORD=PostgresPass#1
-      - OPENAI_API_KEY=${OPENAI_API_KEY:-}
+      - GEMINI_API_KEY=${GEMINI_API_KEY:-}
       - DJANGO_SECRET_KEY=${DJANGO_SECRET_KEY:-django-insecure-change-me-in-production}
     depends_on:
       - db
@@ -49,7 +49,7 @@ services:
       - POSTGRES_DB=ragbot_db
       - POSTGRES_USER=raguser
       - POSTGRES_PASSWORD=PostgresPass#1
-      - OPENAI_API_KEY=${OPENAI_API_KEY:-}
+      - GEMINI_API_KEY=${GEMINI_API_KEY:-}
     depends_on:
       - db
       - redis

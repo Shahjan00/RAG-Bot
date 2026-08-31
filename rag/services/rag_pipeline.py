@@ -1,10 +1,13 @@
 from pathlib import Path
 
+from rag.services.document_processing import read_plain_text_file
+
 # Import heavy langchain_community loaders lazily inside functions to avoid
 # requiring them at module import time (useful for tests and lightweight dev).
 
 
 SUPPORTED_EXTENSIONS = {
+    ".txt",
     ".pdf",
     ".doc",
     ".docx",
@@ -26,6 +29,9 @@ def get_allowed_extensions_text():
 
 def get_loader_for_file(file_path):
     extension = Path(file_path).suffix.lower()
+
+    if extension == ".txt":
+        return None
 
     # import loaders lazily
     try:
@@ -58,6 +64,10 @@ def get_loader_for_file(file_path):
 
 
 def extract_text_from_file(file_path):
+    extension = Path(file_path).suffix.lower()
+    if extension == ".txt":
+        return read_plain_text_file(file_path)
+
     loader = get_loader_for_file(file_path)
     documents = loader.load()
     extracted_chunks = []
@@ -71,23 +81,38 @@ def extract_text_from_file(file_path):
 
 
 def chunk_text(text, chunk_size=500, overlap=50):
+    """Split `text` into chunks of approximately `chunk_size` characters
+    with `overlap` characters overlapping between consecutive chunks.
+
+    Returns a list of string chunks. This is a simple, deterministic
+    implementation used by the task processing and unit tests.
+    """
+    if text is None:
+        return []
+
+    if chunk_size <= 0:
+        raise ValueError("chunk_size must be > 0")
+
+    if overlap < 0:
+        raise ValueError("overlap must be >= 0")
+
+    if overlap >= chunk_size:
+        raise ValueError("overlap must be smaller than chunk_size")
+
+    text = text.strip()
     if not text:
         return []
 
-    if overlap >= chunk_size:
-        raise ValueError("Overlap must be smaller than chunk size.")
-
     chunks = []
     start = 0
-    step = chunk_size - overlap
+    text_length = len(text)
 
-    while start < len(text):
+    while start < text_length:
         end = start + chunk_size
-        chunk = text[start:end].strip()
-
-        if chunk:
-            chunks.append(chunk)
-
-        start += step
+        chunk = text[start:end]
+        chunks.append(chunk)
+        if end >= text_length:
+            break
+        start = end - overlap
 
     return chunks

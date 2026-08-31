@@ -1,3 +1,5 @@
+import logging
+
 from django.templatetags.static import static
 from rest_framework import status, permissions
 from rest_framework.parsers import FormParser, MultiPartParser
@@ -23,32 +25,96 @@ from .serializers import (
 from .authentication import BusinessAPIKeyAuthentication
 from .models import Document
 from django.db import transaction
+from django.conf import settings
 import uuid
 from .services.ai_insights import generate_chat_answer
 from .services.vector_store import search_similar_chunks
+from .tasks import process_document_upload
 
 
 class DocumentUploadView(APIView):
     parser_classes = [MultiPartParser, FormParser]
+    permission_classes = [permissions.IsAuthenticated]
 
     def post(self, request):
+        business = getattr(request.user, "business", None)
+        if not business:
+            return Response(
+                {"detail": "No business associated with user"},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        uploaded_file = request.data.get("uploaded_file")
         serializer = DocumentUploadSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
-        document = serializer.save()
+        document = serializer.save(
+            business=business,
+            title=request.data.get("title") or getattr(uploaded_file, "name", "Untitled document"),
+        )
+
+        # Trigger Celery task for document processing. In local/dev mode
+        # the broker may not be running, so execute the task eagerly instead of
+        # leaving the document stuck in a pending state.
+        logger = logging.getLogger(__name__)
+
+        def queue_document_processing():
+            try:
+                if getattr(settings, "CELERY_TASK_ALWAYS_EAGER", False):
+                    process_document_upload(document.id)
+                    return
+                process_document_upload.delay(document.id)
+            except Exception as e:
+                logger.warning(
+                    "Celery task dispatch failed for document %s; running synchronously instead: %s",
+                    document.id,
+                    e,
+                )
+                try:
+                    process_document_upload(document.id)
+                except Exception as sync_error:
+                    logger.exception(
+                        "Synchronous document processing fallback failed for document %s: %s",
+                        document.id,
+                        sync_error,
+                    )
+
+        try:
+            if getattr(settings, "CELERY_TASK_ALWAYS_EAGER", False):
+                queue_document_processing()
+            else:
+                transaction.on_commit(queue_document_processing)
+        except Exception as e:
+            logger.warning(
+                "Could not schedule background processing for document %s: %s",
+                document.id,
+                e,
+            )
+            queue_document_processing()
 
         return Response(
             {
-                "message": "Document uploaded. Processing started in background.",
+                "message": "Document uploaded successfully. Processing started in background.",
                 "document_id": document.id,
                 "business_id": document.business_id,
                 "title": document.title,
                 "processing_status": document.processing_status,
             },
-            status=status.HTTP_202_ACCEPTED,
+            status=status.HTTP_201_CREATED,
         )
 
 
+def get_authenticated_business(request):
+    user = getattr(request, "user", None)
+    if getattr(user, "is_authenticated", False):
+        return getattr(user, "business", None)
+    return None
+
+
 def get_request_business(request):
+    authenticated_business = get_authenticated_business(request)
+    if authenticated_business is not None:
+        return authenticated_business
+
     api_key = request.headers.get("X-API-Key", "").strip()
     if not api_key:
         api_key = str(request.data.get("api_key", "")).strip()
@@ -61,11 +127,16 @@ def get_request_business(request):
 def add_widget_cors_headers(response):
     response["Access-Control-Allow-Origin"] = "*"
     response["Access-Control-Allow-Methods"] = "POST, OPTIONS"
-    response["Access-Control-Allow-Headers"] = "Content-Type, X-API-Key"
+    response["Access-Control-Allow-Headers"] = (
+        "Content-Type, Authorization, X-API-Key, X-Public-Key"
+    )
     return response
 
 
 class QuestionSearchView(APIView):
+    permission_classes = [permissions.AllowAny]
+    authentication_classes = []
+
     def post(self, request):
         business = get_request_business(request)
         if business is None:
@@ -93,6 +164,9 @@ class QuestionSearchView(APIView):
 
 
 class ChatView(APIView):
+    permission_classes = [permissions.AllowAny]
+    authentication_classes = []
+
     def options(self, request):
         response = Response(status=status.HTTP_200_OK)
         return add_widget_cors_headers(response)
@@ -125,23 +199,45 @@ class ChatView(APIView):
 
         question = serializer.validated_data["question"]
         top_k = serializer.validated_data["top_k"]
+        
+        print(f"Chat request: business={business.name}, question={question[:50]}...")
         result = generate_chat_answer(question, business=business, top_k=top_k, chatbot=chatbot)
+        print(f"Chat response generated successfully")
+        
         result["business_id"] = business.id
         if chatbot:
             result["chatbot_id"] = chatbot.id
             result["chatbot_name"] = chatbot.name
 
+        # Expose assistant name for frontend rendering
+        if chatbot:
+            result["assistant_name"] = chatbot.name
+            result["welcome_message"] = chatbot.welcome_message
+        else:
+            result["assistant_name"] = "Assistant"
+            result["welcome_message"] = "Hello! How can I help you today?"
+
         response = Response(result, status=status.HTTP_200_OK)
+        # If this request came from the embeddable widget (public key), hide
+        # sources for a cleaner widget-only experience unless the chatbot
+        # explicitly wants to show them.
+        if public_key:
+            result["sources"] = []
+            response = Response(result, status=status.HTTP_200_OK)
+            return add_widget_cors_headers(response)
+
         return add_widget_cors_headers(response)
 
 
 class WidgetSnippetView(APIView):
+    permission_classes = [permissions.IsAuthenticated]
+
     def get(self, request):
-        business = get_request_business(request)
+        business = get_authenticated_business(request)
         if business is None:
             return Response(
-                {"detail": "Valid X-API-Key header is required."},
-                status=status.HTTP_401_UNAUTHORIZED,
+                {"detail": "No business associated with user"},
+                status=status.HTTP_400_BAD_REQUEST,
             )
 
         # Get active chatbot for this business
@@ -155,7 +251,8 @@ class WidgetSnippetView(APIView):
                 f'<script src="{widget_script_url}" '
                 f'data-public-key="{chatbot.public_key}" '
                 f'data-chat-url="{chat_api_url}" '
-                f'data-chatbot-name="{chatbot.name}"></script>'
+                f'data-chatbot-name="{chatbot.name}" '
+                f'data-chatbot-welcome="{chatbot.welcome_message}"></script>'
             )
         else:
             script_tag = (
@@ -176,12 +273,12 @@ class WidgetSnippetView(APIView):
 
 
 class ConversationListView(APIView):
-    authentication_classes = [BusinessAPIKeyAuthentication]
+    permission_classes = [permissions.IsAuthenticated]
 
     def get(self, request):
-        business = getattr(request, "user", None)
+        business = getattr(request.user, "business", None)
         if business is None:
-            return Response({"detail": "Valid X-API-Key header is required."}, status=status.HTTP_401_UNAUTHORIZED)
+            return Response({"detail": "No business associated with user"}, status=status.HTTP_400_BAD_REQUEST)
 
         conversations = Conversation.objects.filter(business=business).order_by("-created_at")
         serializer = ConversationSerializer(conversations, many=True)
@@ -197,12 +294,12 @@ class BusinessCreateView(APIView):
 
 
 class BusinessRotateKeyView(APIView):
-    authentication_classes = [BusinessAPIKeyAuthentication]
+    permission_classes = [permissions.IsAuthenticated]
 
     def post(self, request):
-        business = getattr(request, "user", None)
+        business = getattr(request.user, "business", None)
         if business is None:
-            return Response({"detail": "Valid X-API-Key header is required."}, status=status.HTTP_401_UNAUTHORIZED)
+            return Response({"detail": "No business associated with user"}, status=status.HTTP_400_BAD_REQUEST)
 
         business.api_key = uuid.uuid4().hex
         business.save(update_fields=["api_key"])
@@ -210,12 +307,12 @@ class BusinessRotateKeyView(APIView):
 
 
 class DocumentListView(APIView):
-    authentication_classes = [BusinessAPIKeyAuthentication]
+    permission_classes = [permissions.IsAuthenticated]
 
     def get(self, request):
-        business = getattr(request, "user", None)
+        business = getattr(request.user, "business", None)
         if business is None:
-            return Response({"detail": "Valid X-API-Key header is required."}, status=status.HTTP_401_UNAUTHORIZED)
+            return Response({"detail": "No business associated with user"}, status=status.HTTP_400_BAD_REQUEST)
 
         documents = Document.objects.filter(business=business).order_by("-uploaded_at")
         serializer = DocumentSerializer(documents, many=True)
@@ -223,9 +320,9 @@ class DocumentListView(APIView):
 
     def delete(self, request):
         # delete a document by id
-        business = getattr(request, "user", None)
+        business = getattr(request.user, "business", None)
         if business is None:
-            return Response({"detail": "Valid X-API-Key header is required."}, status=status.HTTP_401_UNAUTHORIZED)
+            return Response({"detail": "No business associated with user"}, status=status.HTTP_400_BAD_REQUEST)
 
         doc_id = request.data.get("document_id")
         if not doc_id:
@@ -247,6 +344,7 @@ class DocumentListView(APIView):
 # Authentication Views
 class RegisterView(APIView):
     permission_classes = [permissions.AllowAny]
+    authentication_classes = []
     
     def post(self, request):
         serializer = UserRegistrationSerializer(data=request.data)
@@ -261,6 +359,7 @@ class RegisterView(APIView):
 
 class LoginView(APIView):
     permission_classes = [permissions.AllowAny]
+    authentication_classes = []
     
     def post(self, request):
         serializer = UserLoginSerializer(data=request.data)
@@ -299,6 +398,48 @@ class UserProfileView(APIView):
         return Response(serializer.data, status=status.HTTP_200_OK)
 
 
+class ChangePasswordView(APIView):
+    permission_classes = [permissions.IsAuthenticated]
+    
+    def post(self, request):
+        from django.contrib.auth.password_validation import validate_password
+        from rest_framework import serializers
+        
+        old_password = request.data.get('old_password')
+        new_password = request.data.get('new_password')
+        
+        if not old_password or not new_password:
+            return Response(
+                {'detail': 'Both old_password and new_password are required.'},
+                status=status.HTTP_400_BAD_REQUEST
+            )
+        
+        # Verify old password
+        if not request.user.check_password(old_password):
+            return Response(
+                {'detail': 'Old password is incorrect.'},
+                status=status.HTTP_400_BAD_REQUEST
+            )
+        
+        # Validate new password
+        try:
+            validate_password(new_password, request.user)
+        except Exception as e:
+            return Response(
+                {'detail': str(e)},
+                status=status.HTTP_400_BAD_REQUEST
+            )
+        
+        # Change password
+        request.user.set_password(new_password)
+        request.user.save()
+        
+        return Response(
+            {'detail': 'Password changed successfully.'},
+            status=status.HTTP_200_OK
+        )
+
+
 # Dashboard Views
 class DashboardStatsView(APIView):
     permission_classes = [permissions.IsAuthenticated]
@@ -333,6 +474,14 @@ class DashboardStatsView(APIView):
         monthly_usage = usage_records.filter(created_at__gte=month_start)
         monthly_tokens = monthly_usage.aggregate(total=Sum('total_tokens'))['total'] or 0
         monthly_requests = monthly_usage.count()
+        
+        # Ensure we have valid integer values
+        total_ai_requests = total_ai_requests if total_ai_requests is not None else 0
+        total_tokens = total_tokens if total_tokens is not None else 0
+        input_tokens = input_tokens if input_tokens is not None else 0
+        output_tokens = output_tokens if output_tokens is not None else 0
+        monthly_tokens = monthly_tokens if monthly_tokens is not None else 0
+        monthly_requests = monthly_requests if monthly_requests is not None else 0
         
         # Remaining quota
         remaining_tokens = business.max_tokens_per_month - monthly_tokens
@@ -369,7 +518,7 @@ class AIUsageView(APIView):
             return Response({'detail': 'No business associated with user'}, status=status.HTTP_400_BAD_REQUEST)
         
         from .models import AIUsage
-        from django.db.models import Sum
+        from django.db.models import Count, Sum
         from django.utils import timezone
         from datetime import timedelta
         
@@ -387,6 +536,17 @@ class AIUsageView(APIView):
             output_tokens=Sum('output_tokens')
         ).order_by('-requests')
         
+        # Ensure we have valid values
+        usage_by_model_list = []
+        for item in usage_by_model:
+            usage_by_model_list.append({
+                'model': item['model'] or 'Unknown',
+                'requests': item['requests'] or 0,
+                'total_tokens': item['total_tokens'] or 0,
+                'input_tokens': item['input_tokens'] or 0,
+                'output_tokens': item['output_tokens'] or 0,
+            })
+        
         # Daily usage
         daily_usage = usage_records.extra(
             select={'day': 'date(created_at)'}
@@ -396,7 +556,7 @@ class AIUsageView(APIView):
         ).order_by('day')
         
         return Response({
-            'usage_by_model': list(usage_by_model),
+            'usage_by_model': usage_by_model_list,
             'daily_usage': list(daily_usage),
             'total_records': usage_records.count(),
         }, status=status.HTTP_200_OK)

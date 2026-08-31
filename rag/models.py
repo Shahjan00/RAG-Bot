@@ -135,13 +135,29 @@ class Chatbot(models.Model):
     )
     fallback_response = models.TextField(default="I'm sorry, I couldn't find information about that in the documents.")
     public_key = models.CharField(max_length=64, unique=True, editable=False, default=generate_api_key)
-    model = models.CharField(max_length=255, default="gpt-4o-mini")
+    model = models.CharField(max_length=255, default="gemini-3.6-flash")
     temperature = models.FloatField(default=0.0)
     max_response_length = models.IntegerField(default=1000)
-    show_sources = models.BooleanField(default=True)
+    show_sources = models.BooleanField(default=False)
     is_active = models.BooleanField(default=True)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
+
+    @staticmethod
+    def normalize_model_name(model_name):
+        if not model_name:
+            return "gemini-3.6-flash"
+
+        cleaned = str(model_name).strip().replace("models/", "")
+        if cleaned.startswith("gemini-3"):
+            return cleaned
+        if cleaned.startswith("gemini-"):
+            return "gemini-3.6-flash"
+        return "gemini-3.6-flash"
+
+    def save(self, *args, **kwargs):
+        self.model = self.normalize_model_name(self.model)
+        super().save(*args, **kwargs)
 
     def __str__(self):
         return f"{self.name} ({self.business.name})"
@@ -184,3 +200,16 @@ class AIUsage(models.Model):
 
     def __str__(self):
         return f"Usage {self.id} for {self.business.name}"
+
+    # Ensure vectors are removed from the vector store when a Document is deleted.
+from django.db.models.signals import pre_delete
+from django.dispatch import receiver
+from .services.vector_store import delete_document_vectors
+
+
+@receiver(pre_delete, sender=Document)
+def _remove_vectors_before_document_delete(sender, instance, **kwargs):
+    try:
+        delete_document_vectors(instance)
+    except Exception:
+        pass

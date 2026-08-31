@@ -1,0 +1,22 @@
+This is a test document for the RAG-Bot system. 
+
+The purpose of this document is to test the complete pipeline from document upload to chunking to status change to AI answer generation.
+
+Key information in this document:
+- This is a test document
+- It should be processed by the RAG system
+- The text should be extracted and chunked
+- Embeddings should be generated for each chunk
+- The document status should change from pending to processing to completed
+- Once processed, the document should be available for AI chat queries
+
+Test question: What is the purpose of this document?
+Expected answer: This is a test document for the RAG-Bot system to test the complete pipeline.
+
+Additional test information:
+- Document processing uses Celery for background tasks
+- Text extraction supports PDF, DOCX, TXT, and other formats
+- Chunking splits text into 500-character chunks with 50-character overlap
+- Embeddings are generated using Google's text-embedding-004 model
+- Vector search uses FAISS for similarity search
+- AI answers are generated using Gemini models

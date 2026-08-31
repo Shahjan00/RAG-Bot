@@ -3,7 +3,7 @@ from django.urls import path
 from .views import (
     ChatView, DocumentUploadView, QuestionSearchView, WidgetSnippetView,
     ConversationListView, BusinessCreateView, BusinessRotateKeyView, DocumentListView,
-    RegisterView, LoginView, LogoutView, UserProfileView,
+    RegisterView, LoginView, LogoutView, UserProfileView, ChangePasswordView,
     DashboardStatsView, AIUsageView, ChatbotListView, ChatbotDetailView,
     ConversationDetailView,
 )
@@ -15,6 +15,7 @@ urlpatterns = [
     path("auth/login/", LoginView.as_view(), name="login"),
     path("auth/logout/", LogoutView.as_view(), name="logout"),
     path("auth/profile/", UserProfileView.as_view(), name="profile"),
+    path("auth/change-password/", ChangePasswordView.as_view(), name="change-password"),
     
     # Dashboard
     path("dashboard/stats/", DashboardStatsView.as_view(), name="dashboard-stats"),
