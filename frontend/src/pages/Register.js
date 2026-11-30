@@ -10,42 +10,15 @@ export default function Register() {
   const [firstName, setFirstName] = useState("");
   const [lastName, setLastName] = useState("");
   const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
   const navigate = useNavigate();
-
-  async function handleSubmit(e) {
-    e.preventDefault();
-    setError("");
-    try {
-      const res = await register({
-        email,
-        password,
-        password_confirm: passwordConfirm,
-        business_name: businessName,
-        first_name: firstName,
-        last_name: lastName,
-      });
-      localStorage.setItem("token", res.data.token);
-      navigate("/dashboard");
-    } catch (err) {
-      setError(err.response?.data?.detail || "Register failed.");
-    }
+  async function handleSubmit(event) {
+    event.preventDefault(); setError("");
+    if (password !== passwordConfirm) { setError("Passwords do not match."); return; }
+    setBusy(true);
+    try { const result = await register({ email, password, password_confirm: passwordConfirm, business_name: businessName, first_name: firstName, last_name: lastName }); localStorage.setItem("token", result.data.token); navigate("/dashboard"); }
+    catch (err) { setError(err.response?.data?.detail || "Registration failed. Please try again."); }
+    finally { setBusy(false); }
   }
-
-  return (
-    <div style={{ maxWidth: 400, margin: "80px auto", padding: 20, background: "#fff", borderRadius: 12, border: "1px solid #e5e7eb" }}>
-      <h1>RAGBot</h1>
-      <p>Create your business account.</p>
-      <form onSubmit={handleSubmit} style={{ display: "flex", flexDirection: "column", gap: 12 }}>
-        <input type="email" placeholder="Email" value={email} onChange={(e) => setEmail(e.target.value)} required />
-        <input type="text" placeholder="Business name" value={businessName} onChange={(e) => setBusinessName(e.target.value)} />
-        <input type="text" placeholder="First name" value={firstName} onChange={(e) => setFirstName(e.target.value)} />
-        <input type="text" placeholder="Last name" value={lastName} onChange={(e) => setLastName(e.target.value)} />
-        <input type="password" placeholder="Password" value={password} onChange={(e) => setPassword(e.target.value)} required />
-        <input type="password" placeholder="Confirm password" value={passwordConfirm} onChange={(e) => setPasswordConfirm(e.target.value)} required />
-        {error && <p style={{ color: "red" }}>{error}</p>}
-        <button type="submit">Register</button>
-      </form>
-      <p>Already have an account? <Link to="/login">Log in</Link></p>
-    </div>
-  );
+  return <main className="auth-shell"><aside className="auth-side"><Link className="brand" to="/"><span className="brand-mark">R</span> ragbot</Link><div className="auth-promo"><span className="eyebrow" style={{color:"#f1c76b"}}>Your knowledge, in conversation</span><h2>Make every answer feel like yours.</h2><p>Start with your documents, set the tone, and give customers a clear way to find what they need.</p><div className="auth-badge">Four seed documents. One assistant with the right context.</div></div><span style={{fontSize:12,color:"#cbd7ce"}}>A simpler way to share what you know.</span></aside><section className="auth-main"><div className="auth-card"><span className="eyebrow">Get started</span><h1>Create your workspace</h1><p>Set up your account. You can add documents and assistants next.</p><form className="form-stack" onSubmit={handleSubmit}><div className="field"><label htmlFor="business">Business name</label><input id="business" autoComplete="organization" placeholder="Northstar Supply" value={businessName} onChange={(event) => setBusinessName(event.target.value)}/></div><div className="form-pair"><div className="field"><label htmlFor="first">First name</label><input id="first" autoComplete="given-name" placeholder="First name" value={firstName} onChange={(event) => setFirstName(event.target.value)}/></div><div className="field"><label htmlFor="last">Last name</label><input id="last" autoComplete="family-name" placeholder="Last name" value={lastName} onChange={(event) => setLastName(event.target.value)}/></div></div><div className="field"><label htmlFor="email">Email address</label><input id="email" type="email" autoComplete="email" placeholder="you@company.com" value={email} onChange={(event) => setEmail(event.target.value)} required/></div><div className="field"><label htmlFor="password">Password</label><input id="password" type="password" autoComplete="new-password" placeholder="Create a password" value={password} onChange={(event) => setPassword(event.target.value)} required/></div><div className="field"><label htmlFor="confirm">Confirm password</label><input id="confirm" type="password" autoComplete="new-password" placeholder="Enter it again" value={passwordConfirm} onChange={(event) => setPasswordConfirm(event.target.value)} required/></div>{error && <div className="form-error" role="alert">{error}</div>}<button className="btn btn-coral" disabled={busy}>{busy ? "Creating workspace..." : "Create account ↗"}</button></form><div className="auth-switch">Already have an account? <Link to="/login">Log in</Link></div><p style={{textAlign:"center",marginTop:22}}><Link to="/" style={{fontSize:13,color:"var(--muted)"}}>← Back to home</Link></p></div></section></main>;
 }

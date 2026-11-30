@@ -1,16 +1,9 @@
 import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import {
-  listDocuments,
-  uploadDocument,
-  deleteDocument,
-  listChatbots,
-  createChatbot,
-  deleteChatbot,
-  getSnippet,
-  getStats,
-  listConversations,
-} from "../services/api";
+import { listDocuments, uploadDocument, deleteDocument, listChatbots, createChatbot, updateChatbot, deleteChatbot, getSnippet, getStats, listConversations } from "../services/api";
+
+const models = ["gemini-3.5-flash-lite", "gemini-3.8-flash", "gemini-3.5-flash", "gemini-3.1-pro-preview"];
+const blankBot = { name: "", model: models[0], system_instructions: "You are a helpful assistant for question answering over business documents. Answer using only the context provided. If the context does not contain the answer, say you do not know.", temperature: 0, rate_limit_per_minute: 20, rate_limit_window: 60 };
 
 export default function Dashboard() {
   const [tab, setTab] = useState("overview");
@@ -19,133 +12,58 @@ export default function Dashboard() {
   const [bots, setBots] = useState([]);
   const [convs, setConvs] = useState([]);
   const [file, setFile] = useState(null);
-  const [botName, setBotName] = useState("");
-  const [botModel, setBotModel] = useState("gemini-3.5-flash-lite");
-  const [botLimit, setBotLimit] = useState(20);
-  const [botWindow, setBotWindow] = useState(60);
-  const [snippet, setSnippet] = useState("");
+  const [bot, setBot] = useState(blankBot);
+  const [editingId, setEditingId] = useState(null);
+  const [snippets, setSnippets] = useState({});
+  const [busy, setBusy] = useState(false);
+  const [notice, setNotice] = useState("");
   const navigate = useNavigate();
 
-  function loadAll() {
-    getStats().then((r) => setStats(r.data)).catch(() => {});
-    listDocuments().then((r) => setDocs(r.data)).catch(() => {});
-    listChatbots().then((r) => setBots(r.data)).catch(() => {});
-    listConversations().then((r) => setConvs(r.data)).catch(() => {});
+  async function loadAll() {
+    const results = await Promise.allSettled([getStats(), listDocuments(), listChatbots(), listConversations()]);
+    if (results[0].status === "fulfilled") setStats(results[0].value.data);
+    if (results[1].status === "fulfilled") setDocs(results[1].value.data);
+    if (results[2].status === "fulfilled") setBots(results[2].value.data);
+    if (results[3].status === "fulfilled") setConvs(results[3].value.data);
   }
-
-  useEffect(() => {
-    loadAll();
-  }, []);
-
-  function logout() {
-    localStorage.removeItem("token");
-    navigate("/login");
-  }
-
+  useEffect(() => { loadAll(); }, []);
+  function logout() { localStorage.removeItem("token"); navigate("/login"); }
   async function handleUpload(e) {
-    e.preventDefault();
-    if (!file) return;
-    const form = new FormData();
-    form.append("uploaded_file", file);
-    form.append("title", file.name);
-    await uploadDocument(form);
-    setFile(null);
-    loadAll();
+    e.preventDefault(); if (!file) return;
+    setBusy(true); setNotice("");
+    try { const form = new FormData(); form.append("uploaded_file", file); form.append("title", file.name); await uploadDocument(form); setFile(null); e.target.reset(); setNotice("Document uploaded."); await loadAll(); }
+    catch (error) { setNotice(error.response?.data?.detail || "Upload failed. Please try again."); }
+    finally { setBusy(false); }
   }
-
-  async function handleCreateBot(e) {
-    e.preventDefault();
-    await createChatbot({
-      name: botName,
-      model: botModel,
-      rate_limit_per_minute: Number(botLimit),
-      rate_limit_window: Number(botWindow),
-    });
-    setBotName("");
-    loadAll();
+  async function handleBotSubmit(e) {
+    e.preventDefault(); setBusy(true); setNotice("");
+    try {
+      const payload = { ...bot, temperature: Number(bot.temperature), rate_limit_per_minute: Number(bot.rate_limit_per_minute), rate_limit_window: Number(bot.rate_limit_window) };
+      if (editingId) await updateChatbot(editingId, payload); else await createChatbot(payload);
+      setBot(blankBot); setEditingId(null); setNotice(editingId ? "Chatbot updated." : "Chatbot created."); await loadAll();
+    } catch (error) { setNotice(error.response?.data?.detail || "Could not save chatbot."); }
+    finally { setBusy(false); }
   }
-
-  async function handleSnippet(id) {
-    const res = await getSnippet(id);
-    setSnippet(res.data.script_tag);
+  function startEdit(item) { setBot({ ...blankBot, ...item }); setEditingId(item.id); window.scrollTo({ top: 0, behavior: "smooth" }); }
+  async function copySnippet(id) {
+    try { const response = await getSnippet(id); const code = response.data.script_tag; setSnippets((old) => ({ ...old, [id]: code })); await navigator.clipboard.writeText(code); setNotice("Embed snippet copied."); }
+    catch { setNotice("Could not copy the embed snippet."); }
   }
-
-  return (
-    <div style={{ maxWidth: 900, margin: "0 auto", padding: 20 }}>
-      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-        <h1>RAGBot Dashboard</h1>
-        <button onClick={logout}>Log out</button>
-      </div>
-      <div style={{ display: "flex", gap: 8, marginBottom: 20 }}>
-        <button onClick={() => setTab("overview")}>Overview</button>
-        <button onClick={() => setTab("documents")}>Documents</button>
-        <button onClick={() => setTab("chatbots")}>Chatbots</button>
-        <button onClick={() => setTab("conversations")}>Conversations</button>
-      </div>
-
-      {tab === "overview" && stats && (
-        <div>
-          <p>Total documents: {stats.stats.total_documents}</p>
-          <p>Processed documents: {stats.stats.processed_documents}</p>
-          <p>Total conversations: {stats.stats.total_conversations}</p>
-          <p>Total tokens: {stats.stats.total_tokens}</p>
-          <p>Monthly tokens: {stats.stats.monthly_tokens}</p>
-          <p>Remaining tokens: {stats.remaining_tokens}</p>
-        </div>
-      )}
-
-      {tab === "documents" && (
-        <div>
-          <form onSubmit={handleUpload} style={{ display: "flex", gap: 8, marginBottom: 16 }}>
-            <input type="file" accept=".txt,.pdf,.docx" onChange={(e) => setFile(e.target.files[0])} />
-            <button type="submit">Upload</button>
-          </form>
-          {docs.map((d) => (
-            <div key={d.id} style={{ display: "flex", justifyContent: "space-between", padding: 10, borderBottom: "1px solid #e5e7eb" }}>
-              <span>{d.title} - {d.status}</span>
-              <button onClick={async () => { await deleteDocument(d.id); loadAll(); }}>Delete</button>
-            </div>
-          ))}
-        </div>
-      )}
-
-      {tab === "chatbots" && (
-        <div>
-          <form onSubmit={handleCreateBot} style={{ display: "flex", flexDirection: "column", gap: 10, marginBottom: 20 }}>
-            <input placeholder="Chatbot name" value={botName} onChange={(e) => setBotName(e.target.value)} required />
-            <select value={botModel} onChange={(e) => setBotModel(e.target.value)}>
-              <option value="gemini-3.5-flash-lite">gemini-3.5-flash-lite - cheap, fast</option>
-              <option value="gemini-3.8-flash">gemini-3.8-flash - best, default</option>
-              <option value="gemini-3.5-flash">gemini-3.5-flash</option>
-              <option value="gemini-3.1-pro-preview">gemini-3.1-pro-preview - hard reasoning</option>
-            </select>
-            <input type="number" placeholder="Rate limit per minute" value={botLimit} onChange={(e) => setBotLimit(e.target.value)} />
-            <input type="number" placeholder="Rate limit window seconds" value={botWindow} onChange={(e) => setBotWindow(e.target.value)} />
-            <button type="submit">Create chatbot</button>
-          </form>
-          {snippet && <textarea value={snippet} readOnly rows={4} style={{ marginBottom: 16 }} />}
-          {bots.map((b) => (
-            <div key={b.id} style={{ display: "flex", justifyContent: "space-between", padding: 10, borderBottom: "1px solid #e5e7eb" }}>
-              <span>{b.name} - {b.model} - {b.rate_limit_per_minute}/min</span>
-              <span style={{ display: "flex", gap: 8 }}>
-                <button onClick={() => handleSnippet(b.id)}>Snippet</button>
-                <button onClick={async () => { await deleteChatbot(b.id); loadAll(); }}>Delete</button>
-              </span>
-            </div>
-          ))}
-        </div>
-      )}
-
-      {tab === "conversations" && (
-        <div>
-          {convs.map((c) => (
-            <div key={c.id} style={{ padding: 10, borderBottom: "1px solid #e5e7eb" }}>
-              <p><b>Q:</b> {c.question}</p>
-              <p><b>A:</b> {c.answer}</p>
-            </div>
-          ))}
-        </div>
-      )}
-    </div>
-  );
+  async function removeDocument(id) { try { await deleteDocument(id); await loadAll(); } catch (error) { setNotice(error.response?.data?.detail || "Could not delete document."); } }
+  async function removeBot(id) { try { await deleteChatbot(id); setSnippets((old) => { const next = { ...old }; delete next[id]; return next; }); await loadAll(); } catch (error) { setNotice(error.response?.data?.detail || "Could not delete chatbot."); } }
+  const nav = [["overview", "Overview"], ["documents", "Documents"], ["chatbots", "Chatbots"], ["conversations", "Conversations"]];
+  const values = stats?.stats || {};
+  const cards = [["Total documents", values.total_documents], ["Processed documents", values.processed_documents], ["Total conversations", values.total_conversations], ["Total tokens", values.total_tokens], ["Monthly tokens", values.monthly_tokens], ["Remaining tokens", stats?.remaining_tokens]];
+  return <div className="dashboard">
+    <aside className="dash-sidebar"><a href="/" className="brand"><span className="brand-mark">R</span> ragbot</a><nav className="side-nav">{nav.map(([key, label]) => <button key={key} className={tab === key ? "active" : ""} onClick={() => { setTab(key); setNotice(""); }}>{label}</button>)}</nav><div className="sidebar-bottom"><button onClick={logout}>Log out</button></div></aside>
+    <nav className="mobile-nav">{nav.map(([key, label]) => <button key={key} className={tab === key ? "active" : ""} onClick={() => { setTab(key); setNotice(""); }}>{label}</button>)}<button onClick={logout}>Log out</button></nav>
+    <main className="dash-main"><header className="dash-top"><h1>Workspace</h1><span>RAGBot dashboard</span></header><div className="dash-content">
+      <div className="dash-heading"><div><span className="eyebrow">Your workspace</span><h2>{nav.find(([key]) => key === tab)?.[1]}</h2><p>Manage your knowledge, assistants, and customer questions.</p></div>{tab === "overview" && <button className="btn btn-dark" onClick={() => setTab("documents")}>Add documents ↗</button>}</div>
+      {notice && <p className="form-error" role="status">{notice}</p>}
+      {tab === "overview" && <div className="stat-grid">{cards.map(([label, value]) => <article className="stat-card" key={label}><span>{label}</span><strong>{Number(value || 0).toLocaleString()}</strong></article>)}</div>}
+      {tab === "documents" && <><section className="panel"><h3>Upload a document</h3><form className="upload-row" onSubmit={handleUpload}><input type="file" accept=".txt,.pdf,.docx" onChange={(e) => setFile(e.target.files?.[0] || null)} required/><button className="btn btn-coral" disabled={busy}>{busy ? "Uploading..." : "Upload file"}</button></form><p className="row-meta">Supported formats: TXT, PDF, DOCX</p></section><section className="panel"><h3>Your documents</h3>{docs.length ? <div className="table-list">{docs.map((doc) => <div className="list-row" key={doc.id}><div className="row-main"><strong>{doc.title}</strong><div className="row-meta"><span className="status-pill">{doc.status}</span>{doc.error ? ` · ${doc.error}` : ""}</div></div><button className="small-btn danger" onClick={() => removeDocument(doc.id)}>Delete</button></div>)}</div> : <div className="empty-state">No documents yet. Upload a file to get started.</div>}</section></>}
+      {tab === "chatbots" && <div className="bot-grid"><section className="panel"><h3>{editingId ? "Edit chatbot" : "Create a chatbot"}</h3><form className="bot-form" onSubmit={handleBotSubmit}><label>Chatbot name<input value={bot.name} onChange={(e) => setBot({ ...bot, name: e.target.value })} placeholder="Customer support" required/></label><label>System instructions<textarea value={bot.system_instructions} onChange={(e) => setBot({ ...bot, system_instructions: e.target.value })}/></label><label>Model<select value={bot.model} onChange={(e) => setBot({ ...bot, model: e.target.value })}>{models.map((model) => <option key={model} value={model}>{model}</option>)}</select></label><label>Temperature<input type="number" min="0" max="2" step="0.1" value={bot.temperature} onChange={(e) => setBot({ ...bot, temperature: e.target.value })}/></label><div className="form-pair"><label>Rate limit per minute<input type="number" min="1" value={bot.rate_limit_per_minute} onChange={(e) => setBot({ ...bot, rate_limit_per_minute: e.target.value })}/></label><label>Limit window (seconds)<input type="number" min="1" value={bot.rate_limit_window} onChange={(e) => setBot({ ...bot, rate_limit_window: e.target.value })}/></label></div><button className="btn btn-coral" disabled={busy}>{busy ? "Saving..." : editingId ? "Save changes" : "Create chatbot"}</button>{editingId && <button type="button" className="small-btn" onClick={() => { setBot(blankBot); setEditingId(null); }}>Cancel editing</button>}</form></section><section className="panel"><h3>Your chatbots</h3>{bots.length ? bots.map((item) => <article className="bot-card" key={item.id}><div className="row-main"><strong>{item.name}</strong><div className="row-meta">{item.model} · {item.rate_limit_per_minute} requests per minute</div></div><div className="row-actions" style={{marginTop:12}}><button className="small-btn" onClick={() => copySnippet(item.id)}>Copy snippet</button><button className="small-btn" onClick={() => startEdit(item)}>Edit</button><button className="small-btn danger" onClick={() => removeBot(item.id)}>Delete</button></div>{snippets[item.id] && <div className="snippet-box"><textarea value={snippets[item.id]} readOnly/><button className="small-btn" onClick={() => navigator.clipboard.writeText(snippets[item.id]).then(() => setNotice("Embed snippet copied."))}>Copy again</button></div>}</article>) : <div className="empty-state">Create your first chatbot to get started.</div>}</section></div>}
+      {tab === "conversations" && <section className="panel"><h3>Customer conversations</h3>{convs.length ? convs.map((item) => <article className="conversation" key={item.id}><div className="row-meta">Conversation #{item.id}</div><p><strong>Question</strong><br/>{item.question}</p><p><strong>Answer</strong><br/>{item.answer}</p></article>) : <div className="empty-state">No conversations yet. They will show up here when customers start chatting.</div>}</section>}
+    </div></main>
+  </div>;
 }
