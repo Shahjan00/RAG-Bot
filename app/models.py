@@ -86,6 +86,8 @@ class Chatbot(Base):
     model = Column(String, default="gemini-2.5-flash")
     temperature = Column(Float, default=0.0)
     max_response_length = Column(Integer, default=1000)
+    rate_limit_per_minute = Column(Integer, default=20)
+    rate_limit_window = Column(Integer, default=60)
     show_sources = Column(Boolean, default=False)
     is_active = Column(Boolean, default=True)
     created_at = Column(DateTime, default=func.now())

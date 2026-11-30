@@ -63,6 +63,8 @@ class ChatbotCreate(BaseModel):
     model: str = "gemini-2.5-flash"
     temperature: float = 0.0
     max_response_length: int = 1000
+    rate_limit_per_minute: int = 20
+    rate_limit_window: int = 60
     show_sources: bool = False
 
 
@@ -75,6 +77,8 @@ class ChatbotUpdate(BaseModel):
     model: Optional[str] = None
     temperature: Optional[float] = None
     max_response_length: Optional[int] = None
+    rate_limit_per_minute: Optional[int] = None
+    rate_limit_window: Optional[int] = None
     show_sources: Optional[bool] = None
     is_active: Optional[bool] = None
 
@@ -93,6 +97,8 @@ class ChatbotOut(BaseModel):
     model: str
     temperature: float
     max_response_length: int
+    rate_limit_per_minute: int
+    rate_limit_window: int
     show_sources: bool
     is_active: bool
 

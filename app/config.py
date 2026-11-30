@@ -5,14 +5,16 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=".env")
-
     gemini_api_key: str = ""
     database_url: str = "sqlite:///./ragbot.db"
     secret_key: str = "change_this_to_a_long_random_key"
+    token_expire_days: int = 7
     faiss_dir: str = "data/faiss"
     upload_dir: str = "data/uploads"
     embedding_model: str = "sentence-transformers/all-MiniLM-L6-v2"
-    chat_model: str = "gemini-2.5-flash"
+    chat_model: str = "gemini-3.5-flash-lite"
+    chunk_size: int = 500
+    chunk_overlap: int = 50
     redis_url: str = "redis://localhost:6379/0"
     cors_origins: str = "http://localhost:3000,http://127.0.0.1:3000"
 
