@@ -1,0 +1,74 @@
+[
+  {
+    "id": 1,
+    "question": "What is the refund policy?",
+    "expected_keywords": ["refund", "30 days"],
+    "category": "policy"
+  },
+  {
+    "id": 2,
+    "question": "How long does shipping take?",
+    "expected_keywords": ["shipping", "3", "5 days"],
+    "category": "shipping"
+  },
+  {
+    "id": 3,
+    "question": "What are the support hours?",
+    "expected_keywords": ["support", "9", "6"],
+    "category": "support"
+  },
+  {
+    "id": 4,
+    "question": "How do I reset my password?",
+    "expected_keywords": ["password", "reset", "email"],
+    "category": "account"
+  },
+  {
+    "id": 5,
+    "question": "What is the price of the Pro plan?",
+    "expected_keywords": ["Pro", "999"],
+    "category": "pricing"
+  },
+  {
+    "id": 6,
+    "question": "Do you offer a free trial?",
+    "expected_keywords": ["free", "trial", "14 days"],
+    "category": "pricing"
+  },
+  {
+    "id": 7,
+    "question": "How can I cancel my subscription?",
+    "expected_keywords": ["cancel", "subscription", "settings"],
+    "category": "account"
+  },
+  {
+    "id": 8,
+    "question": "What payment methods do you accept?",
+    "expected_keywords": ["UPI", "card", "net banking"],
+    "category": "pricing"
+  },
+  {
+    "id": 9,
+    "question": "Where is your office located?",
+    "expected_keywords": ["office", "Vadodara"],
+    "category": "company"
+  },
+  {
+    "id": 10,
+    "question": "How do I contact support?",
+    "expected_keywords": ["support", "email", "chat"],
+    "category": "support"
+  },
+  {
+    "id": 11,
+    "question": "What is your return policy for damaged products?",
+    "expected_keywords": ["return", "damaged", "7 days"],
+    "category": "policy"
+  },
+  {
+    "id": 12,
+    "question": "Is there a discount for students?",
+    "expected_keywords": ["student", "discount", "20%"],
+    "category": "pricing"
+  }
+]

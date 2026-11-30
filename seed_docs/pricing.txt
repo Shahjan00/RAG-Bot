@@ -1,0 +1,5 @@
+Pricing Plans
+The Pro plan costs 999 rupees per month.
+We offer a free trial for 14 days, no card needed.
+Students get a 20% discount with a valid student id.
+We accept UPI, card, and net banking.
