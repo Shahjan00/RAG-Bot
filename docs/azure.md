@@ -68,7 +68,7 @@ The script archives only application and build files from `HEAD`, tags the image
 
 The script resets `PUBLIC_BASE_URL` and `CORS_ORIGINS` to the default Azure HTTPS hostname on each deployment. For a custom domain, update both settings afterward and recopy widget snippets.
 
-Check **Deployment Center** or the container logs for the expected tag. A previous container may still answer requests while Azure pulls the new image. Confirm `/health` returns `{"status":"ok"}`, refresh `/dashboard`, and repeat the [sample upload and chat](../README.md#try-the-widget). Restart the app once and verify the uploaded document remains searchable. Health alone does not exercise model access or persistence.
+Check **Deployment Center** or the container logs for the expected tag. A previous container may still answer requests while Azure pulls the new image. Confirm `/health` returns `{"status":"ok"}`, refresh `/dashboard`, and repeat the [sample upload and chat](../README.md#3-try-the-refund-example). Restart the app once and verify the uploaded document remains searchable. Health alone does not exercise model access or persistence.
 
 If startup fails, check the ACR pull role, PostgreSQL connectivity, and port configuration. If the first upload fails, check memory, write access under `/home`, and outbound access to Hugging Face. For generation errors, verify Gemini access and the model saved on the bot.
 
