@@ -1,4 +1,5 @@
 import shutil
+from uuid import uuid4
 from pathlib import Path
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
@@ -51,7 +52,7 @@ def upload_document(
         raise HTTPException(status_code=400, detail="Only txt, pdf, and docx are allowed.")
     folder = settings.get_upload_path() / str(business_id)
     folder.mkdir(parents=True, exist_ok=True)
-    file_path = folder / uploaded_file.filename
+    file_path = folder / f"{uuid4().hex}{suffix}"
     with open(file_path, "wb") as out:
         shutil.copyfileobj(uploaded_file.file, out)
     doc = Document(

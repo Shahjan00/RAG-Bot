@@ -32,7 +32,7 @@ const models = [
 ];
 const blankBot = {
   name: "",
-  model: models[0],
+  model: "",
   system_instructions:
     "You are a friendly customer support assistant for this business. Help customers warmly, clearly, and concisely. If you do not have the answer, briefly apologize and ask the customer to contact our team for help. Never mention documents, context, or provided information, and never reply with only I do not know.",
   temperature: 0,
@@ -440,6 +440,10 @@ export default function Dashboard({ user, logout }) {
                             setBot({ ...bot, model: e.target.value })
                           }
                         >
+                          <option value="">Server default</option>
+                          {bot.model && !models.includes(bot.model) && (
+                            <option value={bot.model}>{bot.model}</option>
+                          )}
                           {models.map((model) => (
                             <option key={model} value={model}>
                               {model}

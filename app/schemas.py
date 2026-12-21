@@ -1,6 +1,6 @@
 from typing import List, Optional
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
 
 
 class UserRegister(BaseModel):
@@ -60,7 +60,7 @@ class ChatbotCreate(BaseModel):
     welcome_message: str = "Hello! How can I help you today?"
     system_instructions: str = "You are a friendly customer support assistant for this business. Help customers warmly, clearly, and concisely. If you do not have the answer, briefly apologize and ask the customer to contact our team for help. Never mention documents, context, or provided information, and never reply with only I do not know."
     fallback_response: str = "I'm sorry, I don't have that information right now. Please contact our team and they'll be happy to help you."
-    model: str = "gemini-2.5-flash"
+    model: str = ""
     temperature: float = 0.0
     max_response_length: int = 1000
     rate_limit_per_minute: int = 20
@@ -106,7 +106,7 @@ class ChatbotOut(BaseModel):
 class ChatRequest(BaseModel):
     question: str
     session_id: Optional[str] = None
-    top_k: int = 5
+    top_k: int = Field(default=5, ge=1, le=20)
 
 
 class ChatResponse(BaseModel):

@@ -133,6 +133,7 @@ def ask_question(question, business_id, chatbot=None, top_k=5, history=None):
         model = chatbot.model
         temperature = chatbot.temperature
         max_tokens = chatbot.max_response_length
+    else:
         model = None
         temperature = 0.0
         max_tokens = 1000

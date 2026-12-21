@@ -1,4 +1,4 @@
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, timedelta
 
 from fastapi import Depends, HTTPException
 from fastapi.security import OAuth2PasswordBearer
@@ -24,7 +24,7 @@ def verify_password(password, hashed):
 
 
 def create_token(user_id):
-    expire = datetime.utcnow() + timedelta(days=settings.token_expire_days)
+    expire = datetime.now(UTC) + timedelta(days=settings.token_expire_days)
     data = {"sub": str(user_id), "exp": expire}
     return jwt.encode(data, settings.secret_key, algorithm="HS256")
 

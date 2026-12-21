@@ -16,6 +16,8 @@ def make_key(business_id, question, chatbot_id=None):
 
 
 def get_redis():
+    if not settings.redis_url:
+        return None
     try:
         import redis
         client = redis.Redis.from_url(settings.redis_url, decode_responses=True)

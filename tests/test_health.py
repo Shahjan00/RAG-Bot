@@ -15,4 +15,14 @@ def test_health():
 def test_root():
     response = client.get("/")
     assert response.status_code == 200
-    assert response.json()["name"] == "RAGBot"
+    if "text/html" in response.headers["content-type"]:
+        assert 'id="root"' in response.text
+        for route in ("/login", "/register", "/dashboard"):
+            assert client.get(route).text == response.text
+        import re
+        script = re.search(r'src="(/static/js/[^"]+)"', response.text)
+        assert script and client.get(script[1]).status_code == 200
+    else:
+        assert response.json()["name"] == "RAGBot"
+    assert client.get("/static/chat-widget.js").status_code == 200
+    assert client.get("/api/missing").status_code == 404

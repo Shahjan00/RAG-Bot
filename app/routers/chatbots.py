@@ -95,7 +95,7 @@ def get_snippet(chatbot_id: int, request: Request, user: User = Depends(get_curr
     q = chr(34)
     script = (
         f"<script src={q}{src_url}{q} data-public-key={q}{public_key}{q} "
-        f"data-chat-url={q}{chat_url}{q} data-bot-name={q}{bot_name}{q} "
-        f"data-bot-welcome={q}{welcome}{q}></script>"
+        f"data-chat-url={q}{chat_url}{q} data-chatbot-name={q}{bot_name}{q} "
+        f"data-chatbot-welcome={q}{welcome}{q}></script>"
     )
     return {"chatbot_id": bot.id, "chatbot_name": bot.name, "public_key": bot.public_key, "script_tag": script}

@@ -1,5 +1,8 @@
+from pathlib import Path
+
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from app.config import settings
 from app.database import create_tables
@@ -61,7 +64,30 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-app.mount("/static", StaticFiles(directory="app/static"), name="static")
+# CRA and the standalone widget both use /static.
+dashboard_dir = Path(__file__).resolve().parents[1] / "frontend" / "build"
+widget = Path(__file__).resolve().parent / "static" / "chat-widget.js"
+
+
+@app.get("/static/chat-widget.js", include_in_schema=False)
+def chat_widget():
+    return FileResponse(widget)
+
+
+if (dashboard_dir / "index.html").is_file():
+    app.mount("/static", StaticFiles(directory=dashboard_dir / "static"), name="static")
+
+    @app.get("/", include_in_schema=False)
+    @app.get("/login", include_in_schema=False)
+    @app.get("/register", include_in_schema=False)
+    @app.get("/dashboard", include_in_schema=False)
+    def dashboard_page():
+        return FileResponse(dashboard_dir / "index.html", headers={"Cache-Control": "no-cache"})
+else:
+    @app.get("/")
+    def root():
+        return {"name": "RAGBot", "status": "ok"}
+
 
 app.add_middleware(PublicChatCORSMiddleware)
 
@@ -75,8 +101,3 @@ app.include_router(dashboard.router, prefix="/api")
 @app.get("/health")
 def health():
     return {"status": "ok"}
-
-
-@app.get("/")
-def root():
-    return {"name": "RAGBot", "status": "ok"}

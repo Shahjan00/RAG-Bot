@@ -2,14 +2,19 @@ services:
   api:
     build: .
     ports:
-      - "8000:8000"
-    env_file:
-      - .env
+      - "127.0.0.1:8000:8000"
+    env_file: .env
+    environment:
+      DATABASE_URL: sqlite:////app/data/ragbot.db
+      REDIS_URL: redis://redis:6379/0
     volumes:
-      - ./data:/app/data
+      - ragbot-data:/app/data
+    depends_on:
+      - redis
     restart: unless-stopped
   redis:
     image: redis:7-alpine
-    ports:
-      - "6379:6379"
     restart: unless-stopped
+
+volumes:
+  ragbot-data:
