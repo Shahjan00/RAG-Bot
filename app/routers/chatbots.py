@@ -1,7 +1,10 @@
-from fastapi import APIRouter, Depends, HTTPException
+import html
+
+from fastapi import APIRouter, Depends, HTTPException, Request
 from sqlalchemy.orm import Session
 
 from app.auth import get_current_user
+from app.config import settings
 from app.database import get_db
 from app.models import Business, Chatbot, User
 from app.schemas import ChatbotCreate, ChatbotOut, ChatbotUpdate
@@ -79,9 +82,20 @@ def delete_chatbot(chatbot_id: int, user: User = Depends(get_current_user), db: 
 
 
 @router.get("/{chatbot_id}/snippet")
-def get_snippet(chatbot_id: int, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+def get_snippet(chatbot_id: int, request: Request, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
     bot = db.query(Chatbot).filter(Chatbot.id == chatbot_id, Chatbot.business_id == user.business_id).first()
     if not bot:
         raise HTTPException(status_code=404, detail="Chatbot not found.")
-    script = '<script src="/static/chat-widget.js" data-public-key="' + bot.public_key + '" data-chat-url="/api/chat/" data-chatbot-name="' + bot.name + '" data-chatbot-welcome="' + bot.welcome_message + '"></script>'
+    base_url = (settings.public_base_url or str(request.base_url)).rstrip("/")
+    src_url = html.escape(base_url + "/static/chat-widget.js", quote=True)
+    chat_url = html.escape(base_url + "/api/chat/", quote=True)
+    public_key = html.escape(bot.public_key or "", quote=True)
+    bot_name = html.escape(bot.name or "", quote=True)
+    welcome = html.escape(bot.welcome_message or "", quote=True)
+    q = chr(34)
+    script = (
+        f"<script src={q}{src_url}{q} data-public-key={q}{public_key}{q} "
+        f"data-chat-url={q}{chat_url}{q} data-bot-name={q}{bot_name}{q} "
+        f"data-bot-welcome={q}{welcome}{q}></script>"
+    )
     return {"chatbot_id": bot.id, "chatbot_name": bot.name, "public_key": bot.public_key, "script_tag": script}

@@ -17,6 +17,7 @@ class Settings(BaseSettings):
     chunk_overlap: int = 50
     redis_url: str = "redis://localhost:6379/0"
     cors_origins: str = "http://localhost:3000,http://127.0.0.1:3000"
+    public_base_url: str = ""
 
     def get_cors_list(self):
         return [o.strip() for o in self.cors_origins.split(",") if o.strip()]

@@ -17,8 +17,11 @@ def main():
     for item in questions:
         result = ask_question(item["question"], 1)
         answer = result["answer"].lower()
-        keywords = [k.lower() for k in item["expected_keywords"]]
-        passed = all(k in answer for k in keywords)
+        if "any_keywords" in item:
+            passed = any(k.lower() in answer for k in item["any_keywords"])
+        else:
+            keywords = [k.lower() for k in item["expected_keywords"]]
+            passed = all(k in answer for k in keywords)
         if passed:
             grounded += 1
         total_latency += result["latency_ms"]

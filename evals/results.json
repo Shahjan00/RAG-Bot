@@ -1,0 +1,98 @@
+[
+  {
+    "id": 1,
+    "question": "What is the refund policy?",
+    "answer": "Based on the provided document, the refund policy is as follows:\n You can ask for a refund within 30 days of purchase.\n If the product is damaged, you can return it within 7 days for a full refund.\n To ask for a refund, contact support with your order id.",
+    "passed": true,
+    "latency_ms": 3754,
+    "total_tokens": 438
+  },
+  {
+    "id": 2,
+    "question": "How long does shipping take?",
+    "answer": "Shipping takes 3 to 5 days inside India.",
+    "passed": true,
+    "latency_ms": 1211,
+    "total_tokens": 384
+  },
+  {
+    "id": 3,
+    "question": "What are the support hours?",
+    "answer": "Support hours are 9 am to 6 pm, Monday to Saturday.",
+    "passed": true,
+    "latency_ms": 1020,
+    "total_tokens": 388
+  },
+  {
+    "id": 4,
+    "question": "How do I reset my password?",
+    "answer": "To reset your password, go to login, click reset, and follow the link sent to your email.",
+    "passed": true,
+    "latency_ms": 1231,
+    "total_tokens": 395
+  },
+  {
+    "id": 5,
+    "question": "What is the price of the Pro plan?",
+    "answer": "The Pro plan costs 999 rupees per month.",
+    "passed": true,
+    "latency_ms": 1228,
+    "total_tokens": 388
+  },
+  {
+    "id": 6,
+    "question": "Do you offer a free trial?",
+    "answer": "Yes, we offer a free trial for 14 days, no card needed.",
+    "passed": true,
+    "latency_ms": 1199,
+    "total_tokens": 391
+  },
+  {
+    "id": 7,
+    "question": "How can I cancel my subscription?",
+    "answer": "To cancel your subscription, go to settings, then subscription, then cancel.",
+    "passed": true,
+    "latency_ms": 1083,
+    "total_tokens": 389
+  },
+  {
+    "id": 8,
+    "question": "What payment methods do you accept?",
+    "answer": "Based on the provided documents, we accept UPI, card, and net banking.",
+    "passed": true,
+    "latency_ms": 1053,
+    "total_tokens": 390
+  },
+  {
+    "id": 9,
+    "question": "Where is your office located?",
+    "answer": "Our office is located in Vadodara, Gujarat.",
+    "passed": true,
+    "latency_ms": 1373,
+    "total_tokens": 384
+  },
+  {
+    "id": 10,
+    "question": "How do I contact support?",
+    "answer": "You can contact support by email at support@example.com or by chat on our website.",
+    "passed": true,
+    "latency_ms": 1129,
+    "total_tokens": 392
+  },
+  {
+    "id": 11,
+    "question": "What is your return policy for damaged products?",
+    "answer": "Based on the provided documents, if the product is damaged, you can return it within 7 days for a full refund.",
+    "passed": true,
+    "latency_ms": 1119,
+    "total_tokens": 401
+  },
+  {
+    "id": 12,
+    "question": "Is there a discount for students?",
+    "answer": "Yes, students get a 20% discount with a valid student ID.",
+    "passed": true,
+    "latency_ms": 921,
+    "total_tokens": 390
+  }
+]

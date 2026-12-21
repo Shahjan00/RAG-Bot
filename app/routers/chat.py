@@ -43,8 +43,40 @@ def chat(
     if not is_allowed(key, limit, window):
         wait = get_wait_time(key, limit, window)
         raise HTTPException(status_code=429, detail="Too many requests. Try again in " + str(wait) + " seconds.")
-    cached = get_cached(business.id, data.question, chatbot_id)
+    session_id = (getattr(data, "session_id", None) or "").strip() or None
+    if session_id:
+        session_id = session_id[:128]
+    history = []
+    if session_id:
+        rows = (
+            db.query(Conversation)
+            .filter(
+                Conversation.business_id == business.id,
+                Conversation.chatbot_id == chatbot_id,
+                Conversation.session_id == session_id,
+            )
+            .order_by(Conversation.created_at.desc(), Conversation.id.desc())
+            .limit(6)
+            .all()
+        )
+        history = [
+            {"question": row.question, "answer": row.answer}
+            for row in reversed(rows)
+        ]
+    cached = None if history else get_cached(business.id, data.question, chatbot_id)
     if cached:
+        if session_id:
+            db.add(
+                Conversation(
+                    business_id=business.id,
+                    chatbot_id=chatbot_id,
+                    session_id=session_id,
+                    question=data.question,
+                    answer=cached["answer"],
+                    results=cached["results"],
+                )
+            )
+            db.commit()
         return ChatResponse(
             question=cached["question"],
             answer=cached["answer"],
@@ -54,10 +86,11 @@ def chat(
             chatbot_id=chatbot_id,
             chatbot_name=chatbot.name if chatbot else None,
         )
-    result = ask_question(data.question, business.id, chatbot, data.top_k)
+    result = ask_question(data.question, business.id, chatbot, data.top_k, history=history)
     conv = Conversation(
         business_id=business.id,
         chatbot_id=chatbot_id,
+        session_id=session_id,
         question=data.question,
         answer=result["answer"],
         results=result["results"],
@@ -69,7 +102,8 @@ def chat(
     db.add(Message(conversation_id=conv.id, role="assistant", content=result["answer"]))
     db.commit()
     record_usage(db, business.id, conv.id, result["model"], result["input_tokens"], result["output_tokens"], result["total_tokens"])
-    set_cached(business.id, data.question, result, chatbot_id)
+    if not history:
+        set_cached(business.id, data.question, result, chatbot_id)
     return ChatResponse(
         question=result["question"],
         answer=result["answer"],
