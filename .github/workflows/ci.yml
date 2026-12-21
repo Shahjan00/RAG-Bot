@@ -24,8 +24,19 @@ jobs:
           python -m pip install -r requirements.txt
           python -m pytest -q
       - run: docker build -t ragbot:ci .
-      - run: |
+      - name: Verify container startup, dashboard and widget
+        run: |
           docker run -d --name ragbot -p 127.0.0.1:8000:8000 ragbot:ci
-          curl -fsS --retry 20 --retry-connrefused --retry-delay 2 http://127.0.0.1:8000/health || (docker logs ragbot && exit 1)
-          curl -fsS http://127.0.0.1:8000/dashboard | grep 'id="root"'
-          curl -fsS http://127.0.0.1:8000/static/chat-widget.js -o /dev/null
+          base=http://127.0.0.1:8000
+          # Docker may accept and reset connections before Uvicorn starts listening.
+          curl -fsS --retry 30 --retry-all-errors --retry-delay 2 --max-time 5 "$base/health" -o health.json
+          python -c 'import json; assert json.load(open("health.json"))["status"] == "ok"'
+          curl -fsS "$base/dashboard" -o dashboard.html
+          grep -F 'id="root"' dashboard.html
+          curl -fsS "$base/static/chat-widget.js" -o widget.js
+          grep -q 'data-public-key' widget.js
+      - name: Show container diagnostics
+        if: failure()
+        run: |
+          docker ps -a --filter name=ragbot
+          docker logs ragbot
